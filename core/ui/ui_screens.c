@@ -2733,13 +2733,23 @@ static __attribute__((noinline)) bool ferrite_rds(const radio_view_t *v)
 	const ui_layout_t *L = &ui_layout;
 	const font_t *sm = L->small;
 	int y = L->activity_y, end = L->activity_y + L->activity_h;
+	char lines[4][64];
+	if (r.ps_scrolls && r.rt[0] != '\0') {
+		// A ticker station scrolls the song a word at a time through its name: its text, steady, in the name's
+		// place and font instead
+		const font_t *f = L->medium;
+		int room = (end - y) / f->h;
+		int n = wrap_lines(f, r.rt, gfx_width(), room < 4 ? room : 4, lines, false);
+		for (int i = 0; i < n; i++, y += f->h)
+			gfx_text(f, 0, y, lines[i], ui_col.rx);
+		return true;
+	}
 	if (r.ps[0] != '\0' && y + L->medium->h <= end) {
 		gfx_text(L->medium, 0, y, r.ps, ui_col.rx);
 		y += L->medium->h + 2;
 	}
 	int room = (end - y) / sm->h;
 	if (r.rt[0] != '\0' && room > 0) {
-		char lines[3][64];
 		int n = wrap_lines(sm, r.rt, gfx_width(), room < 3 ? room : 3, lines, false);
 		for (int i = 0; i < n; i++, y += sm->h)
 			gfx_text(sm, 0, y, lines[i], ui_col.fg);

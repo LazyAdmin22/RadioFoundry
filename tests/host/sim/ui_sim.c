@@ -11,7 +11,8 @@
 //   ptt / ptt:<ms>      PTT pressed for 1 s / ms (counted); pttdown ... pttup holds it
 //   mic:<n>             while transmitting, the mic meter reads n (0..100 in tens; the Ferrite theme shows it)
 //   rds:<khz>,<name>,<text>  a broadcast station plays on khz with that RDS name and radio text ('_' a space, either
-//                       may be empty; the Ferrite theme shows them)
+//                       may be empty; the Ferrite theme shows them). A name starting with ~ is a ticker's word
+//                       (rds_text_t.ps_scrolls)
 //   mondown ... monup   the monitor key held (FM: the squelch held open)
 //   datatx / dataend    DMR data goes out without PTT (ARS, SMS, IP): the view says TX; it ends
 //   aprstx / aprsend    an APRS RF beacon keys the transmitter / returns to the selected channel
@@ -3942,7 +3943,10 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		memset(&sim_rds, 0, sizeof sim_rds);
 		sim_rds.pi = 0xC201;
-		size_t n = strcspn(++p, ",");
+		sim_rds.ps_scrolls = *++p == '~';
+		if (sim_rds.ps_scrolls)
+			p++;
+		size_t n = strcspn(p, ",");
 		memcpy(sim_rds.ps, p, n < RDS_PS_LEN ? n : RDS_PS_LEN);
 		if (p[n] == ',')
 			strncpy(sim_rds.rt, p + n + 1, RDS_RT_LEN);

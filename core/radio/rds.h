@@ -14,6 +14,8 @@
 #define RDS_PS_LEN	8	// characters of the station name
 #define RDS_RT_LEN	64	// characters of the radio text (group 2A; 2B carries 32)
 #define RDS_ERR_OK	1	// the largest block error level (hal_bcast.h) a block A or B is taken with: corrected
+// Three names within this many groups (about 15 s at 11.4 a second) make the name a ticker (rds_text_t.ps_scrolls)
+#define RDS_SCROLL_GROUPS	170
 
 // What the screen shows: empty strings until a whole name or text was heard
 typedef struct {
@@ -22,6 +24,7 @@ typedef struct {
 	char rt[RDS_RT_LEN + 1];	// the radio text, trailing spaces cut
 	uint16_t groups;		// groups taken since the frequency was set (wraps)
 	uint16_t bad;			// groups dropped for an error in block B (wraps)
+	bool ps_scrolls;		// the station scrolls words through the name (a ticker): the text says it better
 } rds_text_t;
 
 typedef struct {
@@ -31,7 +34,9 @@ typedef struct {
 	bool have_last;
 	char ps[RDS_PS_LEN], ps_cand[RDS_PS_LEN];
 	uint8_t ps_seen;		// segments (bits 0..3) heard once into ps_cand
-	uint8_t ps_ok;			// segments confirmed into ps
+	uint8_t ps_ok;			// segments confirmed into ps since the name last changed
+	uint8_t ps_names;		// names shown so far, up to 2 (the ticker check)
+	uint16_t ps_name_at[2];		// shown.groups when the last two names showed, older first
 	char rt[RDS_RT_LEN], rt_cand[RDS_RT_LEN];
 	uint16_t rt_seen;		// the same for the radio text's 16 segments
 	uint16_t rt_ok;

@@ -1614,6 +1614,8 @@ static const flow_t flows_rds[] = {
 	  "screen=home shows=CBC_R1 shows=Now_playing", 0, false },
 	{ "R RDS text alone", "theme:ferrite", "rds:101100,,Traffic_on_the_401", "screen=home shows=Traffic_on_the_401",
 	  0, false },
+	{ "R a ticker's word gives way to the text", "theme:ferrite",
+	  "rds:94500,~Grande_O,Petal_By_Ariana_Grande", "screen=home shows=Petal_By hides=Grande_O", 0, false },
 	{ "R no RDS outside the Ferrite theme", "", "rds:101100,CBC_R1,Now_playing", "screen=home hides=CBC_R1", 0,
 	  false },
 };

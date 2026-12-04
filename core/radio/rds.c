@@ -17,6 +17,8 @@ static void clear_text(rds_t *r)
 	memset(r->ps, ' ', sizeof r->ps);
 	memset(r->rt, ' ', sizeof r->rt);
 	r->ps_seen = r->ps_ok = 0;
+	r->ps_names = 0;
+	r->shown.ps_scrolls = false;
 	r->rt_seen = r->rt_ok = 0;
 	r->rt_ab = -1;
 	r->rt_2b = false;
@@ -58,6 +60,8 @@ static void show(char *out, const char *src, int n)
 	out[k] = '\0';
 }
 
+// The name once all four segments are confirmed since it last changed, never half of one name and half of the next.
+// A third name within RDS_SCROLL_GROUPS of the first marks it a ticker (the station scrolls words through it)
 static bool show_ps(rds_t *r)
 {
 	char t[RDS_PS_LEN + 1];
@@ -66,6 +70,13 @@ static bool show_ps(rds_t *r)
 	show(t, r->ps, RDS_PS_LEN);
 	if (strcmp(t, r->shown.ps) == 0)
 		return false;
+	uint16_t g = r->shown.groups;
+	if (r->ps_names >= 2 && (uint16_t)(g - r->ps_name_at[0]) <= RDS_SCROLL_GROUPS)
+		r->shown.ps_scrolls = true;
+	r->ps_name_at[0] = r->ps_name_at[1];
+	r->ps_name_at[1] = g;
+	if (r->ps_names < 2)
+		r->ps_names++;
 	strcpy(r->shown.ps, t);
 	return true;
 }
@@ -124,11 +135,20 @@ bool rds_group(rds_t *r, const uint16_t blk[4], uint8_t err_a, uint8_t err_b)
 	bool ver_b = (blk[1] & 0x0800u) != 0;
 	char c[4] = { (char)(blk[2] >> 8), (char)blk[2], (char)(blk[3] >> 8), (char)blk[3] };
 	if (type == 0) {
-		uint32_t seen = r->ps_seen, ok = r->ps_ok;
 		int seg = blk[1] & 3;
-		seg_put(r->ps, r->ps_cand, &seen, &ok, 1u << seg, seg * 2, c + 2, 2);
-		r->ps_seen = (uint8_t)seen;
-		r->ps_ok = (uint8_t)ok;
+		uint8_t bit = (uint8_t)(1u << seg);
+		const char *ch = c + 2;
+		if ((r->ps_seen & bit) && memcmp(r->ps_cand + seg * 2, ch, 2) == 0) {
+			if (memcmp(r->ps + seg * 2, ch, 2) != 0) {
+				memcpy(r->ps + seg * 2, ch, 2);
+				if (r->ps_ok == 0x0F)
+					r->ps_ok = 0;	// a new name: the other segments are confirmed again before it shows
+			}
+			r->ps_ok |= bit;
+		} else {
+			memcpy(r->ps_cand + seg * 2, ch, 2);
+			r->ps_seen |= bit;
+		}
 		changed = show_ps(r) || changed;
 	} else if (type == 2) {
 		int8_t ab = (int8_t)((blk[1] >> 4) & 1);

@@ -47,11 +47,44 @@ static void test_ps(void)
 	send_ps("  CBC   ", 0x200);
 	CHECK(strcmp(r.shown.ps, "CBC") == 0);	// twice, ends trimmed
 
-	// A segment that changes (a station scrolling its name) changes once it is heard twice
+	// A segment that changes starts a new name: shown only once the other three are confirmed after it, never
+	// half of the old name and half of the new ("Atal By" from "Ariana" and "Petal By")
 	ps_seg(1, "XX", 0x300);
+	CHECK(!ps_seg(1, "XX", 0x301));
 	CHECK(strcmp(r.shown.ps, "CBC") == 0);
-	CHECK(ps_seg(1, "XX", 0x301));
+	ps_seg(0, "  ", 0x302);
+	ps_seg(2, "C ", 0x303);
+	CHECK(strcmp(r.shown.ps, "CBC") == 0);
+	CHECK(ps_seg(3, "  ", 0x304));
 	CHECK(strcmp(r.shown.ps, "XXC") == 0);	// "  " "XX" "C " "  "
+	CHECK(!r.shown.ps_scrolls);		// two names: not yet a ticker
+}
+
+// A station that scrolls words through the name: a third name within RDS_SCROLL_GROUPS marks a ticker; a station
+// whose name changes now and then never does
+static void test_ticker(void)
+{
+	static const char *const words[] = { "Petal By", "Ariana  ", "Grande O", "n 94.5 V" };
+	rds_reset(&r);
+	uint16_t tag = 0x100;
+	for (int w = 0; w < 4; w++) {
+		send_ps(words[w], tag);
+		send_ps(words[w], (uint16_t)(tag + 0x10));
+		tag = (uint16_t)(tag + 0x20);
+		CHECK(r.shown.ps_scrolls == (w >= 2));
+	}
+	CHECK(strcmp(r.shown.ps, "n 94.5 V") == 0);
+
+	rds_reset(&r);
+	tag = 0x100;
+	for (int w = 0; w < 3; w++) {
+		send_ps(words[w], tag);
+		send_ps(words[w], (uint16_t)(tag + 0x10));
+		tag = (uint16_t)(tag + 0x20);
+		for (int i = 0; i < RDS_SCROLL_GROUPS; i++)	// a name a while: another group type between
+			grp(PI, 0x4000u, (uint16_t)i, (uint16_t)w);
+	}
+	CHECK(!r.shown.ps_scrolls);
 }
 
 static void test_same_group_again(void)
@@ -149,6 +182,7 @@ static void test_new_station(void)
 int main(void)
 {
 	test_ps();
+	test_ticker();
 	test_same_group_again();
 	test_errors();
 	test_rt();

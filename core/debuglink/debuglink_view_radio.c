@@ -256,8 +256,8 @@ void debuglink_view_rds(dl_text_t *t)
 #if CONFIG_BCAST_RDS
 	rds_text_t r;
 	(void)radio_get_rds(&r);
-	dl_text(t, "rds.built=1\nrds.pi=%u\nrds.groups=%u\nrds.bad=%u\nrds.ps=%s\nrds.rt=%s\n", r.pi, r.groups, r.bad,
-		r.ps, r.rt);
+	dl_text(t, "rds.built=1\nrds.pi=%u\nrds.groups=%u\nrds.bad=%u\nrds.ps=%s\nrds.rt=%s\nrds.ps_scrolls=%u\n", r.pi,
+		r.groups, r.bad, r.ps, r.rt, r.ps_scrolls);
 #else
 	dl_text(t, "rds.built=0\n");
 #endif
