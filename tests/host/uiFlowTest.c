@@ -1606,7 +1606,7 @@ static const flow_t flows_scope[] = {
 };
 #endif
 
-#if CONFIG_BCAST_RDS
+#if CONFIG_BCAST_RDS && CONFIG_UI_COLOR	// the Ferrite theme needs a color screen
 // RDS station text (Tyler Kramer, 2026): a broadcast station's name and radio text on Home with the Ferrite theme, in
 // the activity area under the card; the other themes leave Home as it was
 static const flow_t flows_rds[] = {
@@ -2494,7 +2494,7 @@ int main(void)
 	for (size_t i = 0; i < sizeof flows_scope / sizeof flows_scope[0]; i++)	// M: a keypad with Left / Right
 		run_flow(&flows_scope[i], sim_geom_find("240x320i10x5"), SIM_MAP_M, "M 240x320");
 #endif
-#if CONFIG_BCAST_RDS
+#if CONFIG_BCAST_RDS && CONFIG_UI_COLOR
 	for (size_t i = 0; i < sizeof flows_rds / sizeof flows_rds[0]; i++)
 		run_flow(&flows_rds[i], sim_geom_find("240x320i10x5"), SIM_MAP_M, "M 240x320");
 #endif
