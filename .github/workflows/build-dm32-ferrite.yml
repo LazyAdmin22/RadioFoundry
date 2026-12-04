@@ -36,6 +36,10 @@ jobs:
           fetch-depth: 0
       - name: third_party submodules
         run: tools/checkout-submodules.sh
+      # The host unit and SIL tests first, as tools/ci.sh runs them: a failing test stops the run before a firmware
+      # image is made (Tyler Kramer, 2026)
+      - name: Host tests
+        run: make -C tests/host -j4
       - name: Build (C-SKY image)
         run: |
           set -eu
