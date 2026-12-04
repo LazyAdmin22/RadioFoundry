@@ -226,7 +226,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "hotspot", "hotspot:on" },
 #if CONFIG_BAND_SCOPE
 	// The band scope (Tyler Kramer, 2026): an FM channel, the call on it that holds it, and a DMR channel it refuses
-	{ "band_scope", "theme:ferrite down ok 6 up ok right right right" },
+	{ "band_scope", "theme:ferrite down ok 6 up ok" },
 	{ "band_scope_rx", "theme:ferrite down ok 6 up ok fmrx" },
 	{ "band_scope_dmr", "theme:ferrite ok 6 up ok" },
 #endif

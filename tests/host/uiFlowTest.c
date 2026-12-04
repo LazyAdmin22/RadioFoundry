@@ -2478,8 +2478,8 @@ int main(void)
 	for (size_t i = 0; i < sizeof flows_s / sizeof flows_s[0]; i++)
 		run_flow(&flows_s[i], sim_geom_find("128x64"), SIM_MAP_S, "S side keys");
 #if CONFIG_BAND_SCOPE
-	for (size_t i = 0; i < sizeof flows_scope / sizeof flows_scope[0]; i++)
-		run_flow(&flows_scope[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "K DM-32");
+	for (size_t i = 0; i < sizeof flows_scope / sizeof flows_scope[0]; i++)	// M: a keypad with Left / Right
+		run_flow(&flows_scope[i], sim_geom_find("240x320i10x5"), SIM_MAP_M, "M 240x320");
 #endif
 	printf("# %d flows run\n", flows_run);
 	about_checks();
