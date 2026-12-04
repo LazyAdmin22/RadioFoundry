@@ -2494,7 +2494,7 @@ int main(void)
 	for (size_t i = 0; i < sizeof flows_scope / sizeof flows_scope[0]; i++)	// M: a keypad with Left / Right
 		run_flow(&flows_scope[i], sim_geom_find("240x320i10x5"), SIM_MAP_M, "M 240x320");
 #endif
-#if CONFIG_BCAST_RDS && 0	// TEMP: to see the gallery
+#if CONFIG_BCAST_RDS
 	for (size_t i = 0; i < sizeof flows_rds / sizeof flows_rds[0]; i++)
 		run_flow(&flows_rds[i], sim_geom_find("240x320i10x5"), SIM_MAP_M, "M 240x320");
 #endif

@@ -3960,7 +3960,7 @@ static bool run_token(char *t, char *err, size_t len)
 		view.state = RS_RX;
 		view.rssi_dbm = -52;
 		changed();
-		advance(TICK_MS);
+		advance(200);	// Home redraws over more than one tick: the checks see all of it
 		return true;
 	}
 #endif
