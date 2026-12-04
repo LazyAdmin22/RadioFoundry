@@ -4794,7 +4794,7 @@ msgstr "Lo spettro funziona in FM"
 
 #: core/ui/ui_scope.c
 msgctxt "SCOPE_WHY_SCAN"
-msgid "Stop scan or dual watch first"
+msgid "Stop scan or dual watch"
 msgstr "Ferma scansione o doppio ascolto"
 
 #: core/ui/ui_scope.c
@@ -4804,8 +4804,8 @@ msgstr "Radio occupata: riprova"
 
 #: core/ui/ui_scope.c
 msgctxt "SCOPE_STATUS_RECEIVING"
-msgid "Receiving on your channel"
-msgstr "Ricezione sul tuo canale"
+msgid "Call on your channel"
+msgstr "Chiamata sul tuo canale"
 
 #: core/ui/ui_scope.c
 msgctxt "SCOPE_STATUS_PAUSED"

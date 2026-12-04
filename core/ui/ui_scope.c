@@ -79,7 +79,7 @@ static void scope_draw(void)
 	const scope_t *s = &sv.scope;
 	const font_t *sm = ui_layout.small, *md = ui_layout.medium, *lg = ui_layout.large;
 	int w = gfx_width();
-	char buf[32];
+	char buf[48];
 	sbuf_t b;
 	gfx_clear(ui_col.bg);
 	int y = ui_draw_top(v, &ui_st, TR(SCOPE_TITLE, "Band scope"), NULL) + 2;
@@ -140,11 +140,11 @@ static void scope_draw(void)
 	if (!on && sv.why != RSCOPE_WHY_NONE) {
 		c = ui_col.warn;
 		sb_str(&b, sv.why == RSCOPE_WHY_NOT_FM ? TR(SCOPE_WHY_NOT_FM, "Band scope works on FM") :
-			   sv.why == RSCOPE_WHY_SCAN ? TR(SCOPE_WHY_SCAN, "Stop scan or dual watch first") :
+			   sv.why == RSCOPE_WHY_SCAN ? TR(SCOPE_WHY_SCAN, "Stop scan or dual watch") :
 			   TR(SCOPE_WHY_BUSY, "Radio busy: try again"));
 	} else if (on && s->phase == SCOPE_HELD && v->state == RS_RX) {
 		c = ui_col.rx;
-		sb_str(&b, TR(SCOPE_STATUS_RECEIVING, "Receiving on your channel"));
+		sb_str(&b, TR(SCOPE_STATUS_RECEIVING, "Call on your channel"));
 	} else if (on && s->phase == SCOPE_HELD) {
 		sb_str(&b, TR(SCOPE_STATUS_PAUSED, "Paused"));
 	} else if (!on || s->sweeps == 0) {
@@ -158,7 +158,9 @@ static void scope_draw(void)
 		sb_u32(&b, (s->sweep_ms % 1000u) / 100u, 1);
 		sb_str(&b, " s");
 	}
-	gfx_text(sm, 2, status_y, buf, c);
+	char fit[48];
+	gfx_text_fit(sm, buf, w - 4, fit, sizeof fit);	// a translation can be longer than the line
+	gfx_text(sm, 2, status_y, fit, c);
 
 	ui_draw_bottom(&ui_st, TR(SCOPE_HINT, "<> move  OK tune  Back"));
 	ui_draw_banner(&ui_st);

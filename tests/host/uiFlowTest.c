@@ -1599,7 +1599,7 @@ static const flow_t flows_scope[] = {
 	  "screen=home vfo=1 freq=147097500", 4, false },
 	{ "B Up widens the span", "theme:ferrite down ok 6 up ok", "up", "screen=band-scope shows=500_kHz", 1, false },
 	{ "B a call on the channel holds it", "theme:ferrite down ok 6 up ok", "fmrx",
-	  "screen=band-scope shows=Receiving_on_your_channel", 0, false },
+	  "screen=band-scope shows=Call_on_your_channel", 0, false },
 	{ "B Back leaves it", "theme:ferrite down ok 6 up ok", "back", "screen=tools", 1, false },
 	{ "B a DMR channel says why", "theme:ferrite", "ok 6 up ok", "screen=band-scope shows=Band_scope_works_on_FM",
 	  4, false },

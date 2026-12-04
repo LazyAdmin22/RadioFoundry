@@ -4796,7 +4796,7 @@ msgstr "仅限FM信道"
 
 #: core/ui/ui_scope.c
 msgctxt "SCOPE_WHY_SCAN"
-msgid "Stop scan or dual watch first"
+msgid "Stop scan or dual watch"
 msgstr "请先停止扫描或双守候"
 
 #: core/ui/ui_scope.c
@@ -4806,8 +4806,8 @@ msgstr "电台忙，请重试"
 
 #: core/ui/ui_scope.c
 msgctxt "SCOPE_STATUS_RECEIVING"
-msgid "Receiving on your channel"
-msgstr "本信道正在接收"
+msgid "Call on your channel"
+msgstr "本信道有通话"
 
 #: core/ui/ui_scope.c
 msgctxt "SCOPE_STATUS_PAUSED"
