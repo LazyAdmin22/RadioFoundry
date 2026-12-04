@@ -14,8 +14,12 @@
 #define RDS_PS_LEN	8	// characters of the station name
 #define RDS_RT_LEN	64	// characters of the radio text (group 2A; 2B carries 32)
 #define RDS_ERR_OK	1	// the largest block error level (hal_bcast.h) a block A or B is taken with: corrected
-// Three names within this many groups (about 15 s at 11.4 a second) make the name a ticker (rds_text_t.ps_scrolls)
+// This many confirmed changes of the name's 2-character segments within RDS_SCROLL_GROUPS groups (about 15 s at 11.4
+// a second) make the name a ticker (rds_text_t.ps_scrolls): a word and a half
+#define RDS_SCROLL_CHANGES	6
 #define RDS_SCROLL_GROUPS	170
+// Clean groups in a row (block A without errors) with another station code before the text starts over for it
+#define RDS_PI_REPEAT		3
 
 // What the screen shows: empty strings until a whole name or text was heard
 typedef struct {
@@ -29,14 +33,16 @@ typedef struct {
 
 typedef struct {
 	rds_text_t shown;
-	uint16_t pi_cand;		// a new PI heard once; twice starts the text over
+	uint16_t pi_cand;		// another PI heard clean; RDS_PI_REPEAT in a row start the text over
 	uint16_t last[4];		// the last group taken: a receiver may give the same one again
 	bool have_last;
 	char ps[RDS_PS_LEN], ps_cand[RDS_PS_LEN];
 	uint8_t ps_seen;		// segments (bits 0..3) heard once into ps_cand
 	uint8_t ps_ok;			// segments confirmed into ps since the name last changed
-	uint8_t ps_names;		// names shown so far, up to 2 (the ticker check)
-	uint16_t ps_name_at[2];		// shown.groups when the last two names showed, older first
+	uint8_t ps_conf;		// segments confirmed at least once since the text started
+	uint8_t ps_chg_n;		// confirmed segment changes in the ticker check's window ...
+	uint16_t ps_chg_at;		// ... which started at this shown.groups
+	uint8_t pi_cand_n;		// clean groups in a row with pi_cand
 	char rt[RDS_RT_LEN], rt_cand[RDS_RT_LEN];
 	uint16_t rt_seen;		// the same for the radio text's 16 segments
 	uint16_t rt_ok;

@@ -17,7 +17,8 @@ static void clear_text(rds_t *r)
 	memset(r->ps, ' ', sizeof r->ps);
 	memset(r->rt, ' ', sizeof r->rt);
 	r->ps_seen = r->ps_ok = 0;
-	r->ps_names = 0;
+	r->ps_conf = r->ps_chg_n = 0;
+	r->pi_cand_n = 0;
 	r->shown.ps_scrolls = false;
 	r->rt_seen = r->rt_ok = 0;
 	r->rt_ab = -1;
@@ -60,8 +61,7 @@ static void show(char *out, const char *src, int n)
 	out[k] = '\0';
 }
 
-// The name once all four segments are confirmed since it last changed, never half of one name and half of the next.
-// A third name within RDS_SCROLL_GROUPS of the first marks it a ticker (the station scrolls words through it)
+// The name once all four segments are confirmed since it last changed, never half of one name and half of the next
 static bool show_ps(rds_t *r)
 {
 	char t[RDS_PS_LEN + 1];
@@ -70,15 +70,21 @@ static bool show_ps(rds_t *r)
 	show(t, r->ps, RDS_PS_LEN);
 	if (strcmp(t, r->shown.ps) == 0)
 		return false;
-	uint16_t g = r->shown.groups;
-	if (r->ps_names >= 2 && (uint16_t)(g - r->ps_name_at[0]) <= RDS_SCROLL_GROUPS)
-		r->shown.ps_scrolls = true;
-	r->ps_name_at[0] = r->ps_name_at[1];
-	r->ps_name_at[1] = g;
-	if (r->ps_names < 2)
-		r->ps_names++;
 	strcpy(r->shown.ps, t);
 	return true;
+}
+
+// A confirmed segment of the name changed: RDS_SCROLL_CHANGES of them within RDS_SCROLL_GROUPS mark a ticker. Counted
+// by segment, not by whole name, so a weak signal that misses most whole words still finds it
+static void ps_segment_changed(rds_t *r)
+{
+	uint16_t g = r->shown.groups;
+	if (r->ps_chg_n == 0 || (uint16_t)(g - r->ps_chg_at) > RDS_SCROLL_GROUPS) {
+		r->ps_chg_at = g;
+		r->ps_chg_n = 0;
+	}
+	if (++r->ps_chg_n >= RDS_SCROLL_CHANGES)
+		r->shown.ps_scrolls = true;
 }
 
 // The radio text once every segment up to its end (0x0D, or the last segment) is confirmed
@@ -116,13 +122,18 @@ bool rds_group(rds_t *r, const uint16_t blk[4], uint8_t err_a, uint8_t err_b)
 
 	bool changed = false;
 	if (err_a <= RDS_ERR_OK && blk[0] == r->shown.pi) {
-		r->pi_cand = 0;		// a stray code heard once long ago doesn't count toward a later one
-	} else if (err_a <= RDS_ERR_OK) {
-		if (r->shown.pi != 0 && blk[0] != r->pi_cand) {
-			r->pi_cand = blk[0];	// once: maybe a bad block A, maybe a new station
-			return false;
+		r->pi_cand_n = 0;	// the station again: a stray code before doesn't count toward a later one
+	} else if (err_a == 0) {
+		if (r->shown.pi != 0) {
+			// Maybe a block A miscorrected, maybe another station: taken only clean, RDS_PI_REPEAT times in a row
+			if (blk[0] != r->pi_cand || r->pi_cand_n == 0) {
+				r->pi_cand = blk[0];
+				r->pi_cand_n = 0;
+			}
+			if (++r->pi_cand_n < RDS_PI_REPEAT)
+				return false;
 		}
-		// Another station on this frequency (heard twice), or the first one heard: its own text from the start
+		// Another station on this frequency, or the first one heard: its own text from the start
 		changed = r->shown.ps[0] != '\0' || r->shown.rt[0] != '\0' || r->shown.pi != 0;
 		clear_text(r);
 		memcpy(r->last, blk, sizeof r->last);
@@ -143,8 +154,11 @@ bool rds_group(rds_t *r, const uint16_t blk[4], uint8_t err_a, uint8_t err_b)
 				memcpy(r->ps + seg * 2, ch, 2);
 				if (r->ps_ok == 0x0F)
 					r->ps_ok = 0;	// a new name: the other segments are confirmed again before it shows
+				if (r->ps_conf & bit)
+					ps_segment_changed(r);	// not its first characters
 			}
 			r->ps_ok |= bit;
+			r->ps_conf |= bit;
 		} else {
 			memcpy(r->ps_cand + seg * 2, ch, 2);
 			r->ps_seen |= bit;

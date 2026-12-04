@@ -169,10 +169,10 @@ broadcast plays, so the two never ask for the speaker at once (hal_bcast.h `audi
 | Item | Behavior |
 |---|---|
 | Name (PS) | group 0A / 0B: two characters in block D at segment B b1:0. Shown once all four segments are confirmed; ends trimmed. A segment that changes starts a new name, shown once the other three are confirmed after it, so the screen never mixes two names |
-| Ticker | some stations scroll the song a word at a time through the name. A third name within 170 groups (about 15 s) of the first marks it (`ps_scrolls`), until the frequency or the station changes |
+| Ticker | some stations scroll the song a word at a time through the name. Six confirmed changes of the name's 2-character segments within 170 groups (about 15 s) mark it (`ps_scrolls`), until the frequency or the station changes. Counted by segment, not by whole word: a weak signal misses most whole words of a ticker |
 | Radio text (RT) | group 2A: four characters in blocks C and D, 2B: two in block D, at segment B b3:0. Shown once every segment up to 0x0D (or all 16) is confirmed. A new A/B flag (B b4) starts a new message; the one shown stays until the new one is whole |
-| Errors | a group with block B above level 1 is dropped (`rds.bad`). Block A's code (PI) is taken at level 0 or 1 only. The RDA5807M reports nothing for C and D, so a segment is confirmed only when the same characters come twice. The same group read twice in a row counts once |
-| Station | a PI heard twice in a row that differs from the one shown starts the name and text over |
+| Errors | a group with block B above level 1 is dropped (`rds.bad`). Block A's code (PI) is matched at level 0 or 1; another code counts only at level 0. The RDA5807M reports nothing for C and D, so a segment is confirmed only when the same characters come twice. The same group read twice in a row counts once |
+| Station | another PI, clean three times in a row, starts the name and text over. On the radio a weak signal let a miscorrected block A through twice |
 | Start over | a new frequency (a tune, each step of a seek), the receiver off |
 | Characters | 0x20-0x7E as ASCII; anything else (control codes, the RDS table's accented letters) becomes a space |
 | Timing | one group a status poll (25 ms); a station sends about 11.4 a second |

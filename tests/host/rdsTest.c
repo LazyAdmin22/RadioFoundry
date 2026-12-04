@@ -174,9 +174,14 @@ static void test_new_station(void)
 	grp(PI, 1, 7, two("NE"));
 	CHECK(!grp(0x1234, 0, 2, two("ZZ")));
 	CHECK(r.shown.pi == PI);
-	// Twice in a row: another station, its text from nothing
-	CHECK(grp(0x1234, 0, 3, two("ZZ")));
-	CHECK(r.shown.pi == 0x1234 && r.shown.ps[0] == '\0');
+	// Twice in a row: still not (a weak signal can miscorrect block A twice); a corrected block A doesn't count
+	CHECK(!grp(0x1234, 0, 3, two("ZZ")));
+	const uint16_t fixed[4] = { 0x1234, 0, 4, two("ZZ") };
+	CHECK(!rds_group(&r, fixed, 1, 0));
+	CHECK(r.shown.pi == PI && strcmp(r.shown.ps, "ONE") == 0);
+	// Three clean in a row: another station, its text from nothing
+	CHECK(grp(0x1234, 0, 5, two("ZZ")));
+	CHECK(r.shown.pi == 0x1234 && r.shown.ps[0] == '\0' && !r.shown.ps_scrolls);
 }
 
 int main(void)
