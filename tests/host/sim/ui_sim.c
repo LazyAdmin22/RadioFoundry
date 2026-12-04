@@ -2988,7 +2988,7 @@ static const char *screen(void)
 
 static bool check(const char *kv, char *err, size_t len)
 {
-	char key[32], want[64], got[64];
+	char key[32], want[64], got[240];	// room for the drawn texts a failed shows= lists
 	const char *eq = strchr(kv, '=');
 	if (eq == NULL || eq - kv >= (long)sizeof key) {
 		snprintf(err, len, "bad expect %s", kv);
