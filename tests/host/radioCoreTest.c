@@ -116,6 +116,8 @@ static void r_tx_off(void) { hw.tx_off_calls++; hw.keyed = false; }
 // (0: on every frequency, no carrier of its own)
 static uint32_t far_hz;
 static bool far_on_air(void);
+// test_band_scope: a carrier read only on sig_hz (-60 dBm, -121 elsewhere); the squelch's noise stays hw.st's
+static uint32_t sig_hz;
 static void r_status(radio_status_t *st)
 {
 	*st = hw.st;
@@ -124,6 +126,8 @@ static void r_status(radio_status_t *st)
 		st->noise = here ? 20 : 120;
 		st->rssi_dbm = here ? -80 : -125;
 	}
+	if (sig_hz != 0)
+		st->rssi_dbm = hw.rx_hz == sig_hz ? -60 : -121;
 }
 static void r_audio(bool on) { hw.audio = on; }
 // FM TX tone and its Morse keying (the hotspot's CW ID): every change logged with the time
@@ -1184,6 +1188,93 @@ static void test_mic_meter(void)
 	poll_for(100);
 	CHECK(sm.view.state != RS_TX && sm.view.mic_meter == 0);
 }
+
+#if CONFIG_BAND_SCOPE
+// The band scope (Tyler Kramer, 2026): a sweep tunes each point around the channel, no tone, one a poll, reads its
+// level and comes back to the channel; the look between sweeps; a call on the channel holds it and plays; PTT in a
+// sweep brings the receiver home and keys there; a stop in a sweep comes home; a channel change ends it; refused
+// during a scan and on DMR
+static bool scope_sweep_now(void)
+{
+	for (int i = 0; i < 200 && !scope_sweeping(&sm.scope.scope); i++)
+		poll_for(RADIO_POLL_MS);
+	return scope_sweeping(&sm.scope.scope);
+}
+
+static void test_band_scope(void)
+{
+	const uint32_t ch = 146520000u;
+	setup_codeplug();
+	start();
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.view.ch.rx_hz == ch);
+	rx_signal(120, false);
+	sig_hz = ch + 3u * 12500u;
+	req(RREQ_SCOPE, 1);
+	CHECK(scope_on(&sm.scope.scope) && sm.scope.why == RSCOPE_WHY_NONE && sm.scope.scope.step_hz == 12500u);
+	int calls = hw.rx_calls;
+	poll_for(RADIO_POLL_MS);	// the first quiet poll starts a sweep
+	CHECK(scope_sweeping(&sm.scope.scope) && sm.view.scope_phase == SCOPE_SWEEP);
+	CHECK(hw.rx_hz == ch - 20u * 12500u && hw.rx_tone.type == TONE_NONE);
+	poll_for(SCOPE_POINTS * RADIO_POLL_MS);
+	CHECK(sm.scope.scope.sweeps == 1 && sm.scope.scope.phase == SCOPE_LOOK && sm.view.scope_phase == SCOPE_LOOK);
+	CHECK(hw.rx_hz == ch && hw.rx_calls - calls >= SCOPE_POINTS + 1);	// every point, then the channel
+	CHECK(sm.scope.scope.level[SCOPE_CENTER + 3] == -60 && sm.scope.scope.level[0] == -121 &&
+	      sm.scope.scope.level[SCOPE_POINTS - 1] == -121);
+	CHECK(sm.view.scope_sweep_ms == SCOPE_POINTS * RADIO_POLL_MS);
+	CHECK(!hw.audio && sm.view.state == RS_IDLE);
+	// The look on the channel, then the next sweep
+	poll_for(SCOPE_LOOK_MS - RADIO_POLL_MS);
+	CHECK(sm.scope.scope.phase == SCOPE_LOOK && hw.rx_hz == ch);
+	poll_for(RADIO_POLL_MS);
+	CHECK(scope_sweeping(&sm.scope.scope));
+	poll_for(SCOPE_POINTS * RADIO_POLL_MS);
+	CHECK(sm.scope.scope.sweeps == 2 && hw.rx_hz == ch);
+	// A call on the channel in the look: held while it plays, then SCOPE_RESUME_MS of quiet
+	rx_signal(10, true);
+	poll_for(4 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX && hw.audio && sm.scope.scope.phase == SCOPE_HELD && hw.rx_hz == ch);
+	poll_for(3000);
+	CHECK(sm.scope.scope.phase == SCOPE_HELD && sm.scope.scope.sweeps == 2 && hw.rx_hz == ch);
+	rx_signal(120, false);
+	CHECK(scope_sweep_now() && sm.view.state == RS_IDLE && !hw.audio);
+	// PTT in a sweep: the receiver comes home and keys there; the scope waits for the end
+	poll_for(5 * RADIO_POLL_MS);
+	CHECK(hw.rx_hz != ch);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_hz == ch && sm.scope.scope.phase == SCOPE_HELD);
+	poll_for(500);
+	CHECK(sm.scope.scope.phase == SCOPE_HELD);
+	req(RREQ_PTT, 0);
+	CHECK(scope_sweep_now() && sm.view.state == RS_IDLE);
+	// Stopped in a sweep: back on the channel
+	poll_for(5 * RADIO_POLL_MS);
+	req(RREQ_SCOPE, RADIO_SCOPE_STOP);
+	CHECK(!scope_on(&sm.scope.scope) && sm.view.scope_phase == SCOPE_OFF && hw.rx_hz == ch);
+	// A channel change ends it, on the new channel
+	req(RREQ_SCOPE, 2);
+	CHECK(scope_sweep_now());
+	req(RREQ_CH_STEP, 1);
+	CHECK(!scope_on(&sm.scope.scope) && sm.view.ch.rx_hz != ch && hw.rx_hz == sm.view.ch.rx_hz);
+	req(RREQ_CH_STEP, -1);
+	CHECK(sm.view.ch.rx_hz == ch);
+	// Refused while scanning, and off FM
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(scan_on(&sm.scan));
+	req(RREQ_SCOPE, 1);
+	CHECK(!scope_on(&sm.scope.scope) && sm.scope.why == RSCOPE_WHY_SCAN);
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(!scan_on(&sm.scan));
+#if CONFIG_DMR
+	req(RREQ_MODE, RADIO_MODE_DMR);
+	if (sm.view.ch.mode == RADIO_MODE_DMR) {
+		req(RREQ_SCOPE, 1);
+		CHECK(!scope_on(&sm.scope.scope) && sm.scope.why == RSCOPE_WHY_NOT_FM);
+	}
+	req(RREQ_MODE, RADIO_MODE_FM);
+#endif
+	sig_hz = 0;
+}
+#endif
 
 // A channel of a kind this build doesn't run (docs/spec/channel-modes.md 6): tuned in FM with the modem off, the squelch
 // never opens, PTT refused for the mode (before receive only), never a VFO copy, the next channel works as before
@@ -12045,6 +12136,9 @@ int main(void)
 	test_squelch_voice_peak();
 	test_parked_kind();
 	test_mic_meter();
+#if CONFIG_BAND_SCOPE
+	test_band_scope();
+#endif
 	test_tx();
 	test_deny_flash_then_tx();
 	test_timeout();

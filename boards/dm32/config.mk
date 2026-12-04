@@ -31,8 +31,8 @@ MCU_DEFS += -DGFX_FB_BYTES=$(DM32_FB_BYTES)u
 # USRP voice over UDP: received audio alone is 352 B every 20 ms (about 17.6 KB/s before PPP, IP and UDP headers),
 # more than the programming cable's 115200 baud PPP link carries (about 11.5 KB/s each way)
 CONFIG_NET_USRP ?= n
-# VOX and the mic meter read the microphone level through hal_power_t.mic_level: the mic PCM, as on the DM-1801 Pro
-# (Tyler Kramer, 2026; not yet confirmed on a DM-32)
+# VOX and the mic meter read the microphone level through hal_power_t.mic_level: the HR_C7000's mic PCM (Tyler
+# Kramer, 2026). The meter was checked on the radio on DMR; FM transmit routes the mic past it (power_dm32.c)
 CONFIG_VOX ?= y
 # The platform's three TCP connections; a fourth costs about 1.4 KB of main RAM. ci's maximal configuration has
 # every switch but USB and USB_NETWORK (platform/hrc7000/config.mk), and NAND_STORAGE (below), and keeps about

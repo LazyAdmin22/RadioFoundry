@@ -150,9 +150,9 @@ static void update_focus_target(void)
 		ui_svc_focus_target(0, false);
 }
 
-#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_BAND_SCOPE
 // Screens from the top down to stack level `from` leave the stack: each runs its leave hook (the backlight tests give
-// the light back)
+// the light back, the band scope the receiver)
 static void left(uint8_t from)
 {
 	for (uint8_t i = sp; i >= from && i > 0; i--) {

@@ -3580,6 +3580,11 @@ msgid "Zones/Chs Received"
 msgstr "收到的区域/信道"
 
 #: core/ui/ui_menus.c
+msgctxt "TOOLS_ROW_BAND_SCOPE"
+msgid "Band scope"
+msgstr "频谱"
+
+#: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
 msgstr "双守候"
@@ -4768,6 +4773,61 @@ msgstr "跟踪未停止"
 msgctxt "SATELLITE_TOAST_STOPPED"
 msgid "Tracking stopped"
 msgstr "跟踪已停止"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_TITLE"
+msgid "Band scope"
+msgstr "频谱"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_LABEL_SPAN"
+msgid "Span"
+msgstr "范围"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_HINT_SPAN"
+msgid "Up/Dn"
+msgstr "上下"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_WHY_NOT_FM"
+msgid "Band scope works on FM"
+msgstr "频谱仅用于FM"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_WHY_SCAN"
+msgid "Stop scan or dual watch first"
+msgstr "请先停止扫描或双守候"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_WHY_BUSY"
+msgid "Radio busy: try again"
+msgstr "电台忙，请重试"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_STATUS_RECEIVING"
+msgid "Receiving on your channel"
+msgstr "本信道正在接收"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_STATUS_PAUSED"
+msgid "Paused"
+msgstr "已暂停"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_STATUS_STARTING"
+msgid "Starting"
+msgstr "正在启动"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_LABEL_SWEEP"
+msgid "Sweep"
+msgstr "扫描"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_HINT"
+msgid "<> move  OK tune  Back"
+msgstr "<> 移动  OK 调谐  返回"
 
 #: core/ui/ui_screens.c
 msgctxt "FERRITE_LABEL_MIC"

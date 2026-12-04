@@ -133,11 +133,27 @@ static int ferrite_freq(const font_t *f, int x, int y, uint32_t hz, const char *
 	return x;
 }
 
-// Is word the name of a key? (a hint group starts with one: "OK Menu", "* Quick", "Back stop")
+bool ui_ferrite_layout(void)
+{
+	return ferrite();
+}
+
+void ui_ferrite_card(int x, int y, int w, int h, color_t edge, int thick)
+{
+	ferrite_card(x, y, w, h, edge, thick);
+}
+
+int ui_ferrite_freq(const font_t *f, int x, int y, uint32_t hz, const char *extra, color_t c)
+{
+	return ferrite_freq(f, x, y, hz, extra, c);
+}
+
+// Is word the name of a key? (a hint group starts with one: "OK Menu", "* Quick", "Back stop"; "<>" the band scope's
+// Left and Right)
 static bool ferrite_key_word(const char *s, size_t n)
 {
 	static const char *const keys[] = { "OK", "Back", "*", "#", "PTT", "Up/Dn", "Hold", "0-9", "1-9", "Menu",
-		"Side", "Knob", "Esc", "Enter", "Exit", "A/B", "P1", "P2", "F" };
+		"Side", "Knob", "Esc", "Enter", "Exit", "A/B", "P1", "P2", "F", "<>" };
 	for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++)
 		if (strlen(keys[i]) == n && memcmp(keys[i], s, n) == 0)
 			return true;

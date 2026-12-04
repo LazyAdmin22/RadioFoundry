@@ -195,6 +195,11 @@ enum { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_HIGH_CONTRAST, UI_THEME_NIGHT, UI
 // After ui_layout_init; a value out of range is the dark theme
 void ui_theme_set(uint8_t theme);
 uint8_t ui_theme_get(void);
+// The Ferrite layout is in use (the theme on a color panel of the 240 px class), and its pieces for screens of their
+// own (the band scope): a card outlined in edge, and a frequency with its last two digits small (returns the x after)
+bool ui_ferrite_layout(void);
+void ui_ferrite_card(int x, int y, int w, int h, color_t edge, int thick);
+int ui_ferrite_freq(const font_t *f, int x, int y, uint32_t hz, const char *extra, color_t c);
 // Color displays (Settings > Display): the highlight color (UI_ACCENT_*, ui_svc.h) for list and tile focus and Home's
 // channel number, and whether the status strip is filled with it. Both re-apply the theme's colors
 void ui_accent_set(uint8_t accent);

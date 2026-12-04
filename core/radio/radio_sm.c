@@ -217,6 +217,14 @@ void radio_settings_default(radio_settings_t *s)
 	s->sfr_cwid = 0;		// transmits: off until the user turns it on
 }
 
+// The band scope has the receiver off the channel for a sweep: what would retune waits for the sweep's end, which
+// tunes the channel again (Tyler Kramer, 2026)
+#if CONFIG_BAND_SCOPE
+#define SCOPE_AWAY(sm)	scope_sweeping(&(sm)->scope.scope)
+#else
+#define SCOPE_AWAY(sm)	false
+#endif
+
 static void activity(radio_sm_t *sm, uint32_t now_ms)
 {
 	sm->activity_ms = now_ms;
@@ -5929,7 +5937,8 @@ void radio_sm_shown_view(const radio_sm_t *sm, radio_view_t *v) { (void)sm; (voi
 
 static bool aprs_can_start(const radio_sm_t *sm)
 {
-	if (sm->aprs_phase != APRS_RF_OFF || sm->ptt || sm->hotspot || (sm->view.state != RS_IDLE && !(sm->view.state == RS_RX && bcast_listening(sm))) ||
+	if (sm->aprs_phase != APRS_RF_OFF || sm->ptt || sm->hotspot || SCOPE_AWAY(sm) ||
+	    (sm->view.state != RS_IDLE && !(sm->view.state == RS_RX && bcast_listening(sm))) ||
 	    sm->view.monitor || sm->power_off_req || sm->set.tx_inhibit || sm->batt.level == BATT_CRITICAL || board.afsk == NULL ||
 	    board.afsk->tx_start == NULL) {
 		return false;
@@ -8759,6 +8768,171 @@ static const uint8_t req_flags[RREQ_COUNT] = {
 	[RREQ_DMR_HEAR_ALL] = RQ_SELECTED,
 };
 
+#if CONFIG_BAND_SCOPE
+// --- The band scope (radio/scope.h, docs/spec/radio-features.md 2.3; Tyler Kramer, 2026) ---
+// Each sweep point is tuned straight through board.radio, in FM with the channel's bandwidth and no tone: the channel
+// (sm->view.ch) never changes, and tune() puts the receiver back on it after each sweep. Off the channel, a poll's
+// reading is the scope's: no squelch, no RSSI on the screen
+
+// Something the scope waits for on the user's channel: a signal, the monitor, a transmission, an APRS job
+static bool scope_busy(const radio_sm_t *sm)
+{
+	bool busy = sm->view.state != RS_IDLE || sm->ptt || sm->view.monitor;
+#if CONFIG_APRS_AFSK
+	busy = busy || sm->aprs_phase != APRS_RF_OFF;
+#endif
+	return busy;
+}
+
+static void scope_home(radio_sm_t *sm, uint32_t now_ms)
+{
+	tune(sm, now_ms);	// the channel again, with its tone
+	changed(sm);		// the sweep's levels for the screen
+}
+
+// The view's summary of the scope (the debug link's keys), when it moves
+static void scope_publish(radio_sm_t *sm)
+{
+	const scope_t *s = &sm->scope.scope;
+	uint16_t ms = scope_on(s) ? s->sweep_ms : 0u;
+	if (sm->view.scope_phase != s->phase || sm->view.scope_sweep_ms != ms) {
+		sm->view.scope_phase = s->phase;
+		sm->view.scope_sweep_ms = ms;
+		changed(sm);
+	}
+}
+
+// Tune the point being read, past those the receiver can't read in FM (a listen-only band: AM, broadcast)
+static void scope_tune(radio_sm_t *sm, uint32_t now_ms)
+{
+	static const subtone_t none = { TONE_NONE, 0 };
+	scope_t *s = &sm->scope.scope;
+	while (scope_sweeping(s)) {
+		uint32_t hz = scope_tune_hz(s);
+		if (!radio_listen_band(hz) && board.radio->rx(hz, (radio_bw_t)sm->view.ch.bw, &none)) {
+			scope_tuned(s, now_ms);
+			return;
+		}
+		if (scope_skip(s, now_ms) == SCOPE_ACT_HOME) {
+			scope_home(sm, now_ms);
+			return;
+		}
+	}
+}
+
+static uint8_t scope_why_not(const radio_sm_t *sm)
+{
+	bool fm = sm->view.ch.mode == RADIO_MODE_FM && !sm->view.bcast && !sm->view.am &&
+		  !radio_listen_band(sm->view.ch.rx_hz);
+	if (!fm)
+		return RSCOPE_WHY_NOT_FM;
+	if (scan_on(&sm->scan))
+		return RSCOPE_WHY_SCAN;	// dual watch too: both move the receiver themselves
+	bool busy = sm->hotspot || sm->view.state == RS_TX || sm->ptt;
+#if CONFIG_SATELLITE_TLE
+	busy = busy || sm->satellite_session;
+#endif
+#if CONFIG_AIR_RAW
+	busy = busy || sm->air_bench;
+#endif
+	return busy ? RSCOPE_WHY_BUSY : RSCOPE_WHY_NONE;
+}
+
+static void scope_stop(radio_sm_t *sm, uint32_t now_ms)
+{
+	scope_t *s = &sm->scope.scope;
+	if (!scope_on(s))
+		return;
+	bool away = scope_sweeping(s);
+	scope_end(s);
+	if (away)
+		tune(sm, now_ms);
+	scope_publish(sm);
+	changed(sm);
+}
+
+static void scope_start(radio_sm_t *sm, uint8_t span, uint32_t now_ms)
+{
+	uint32_t hz = sm->view.ch.rx_hz, lo = 0, hi = 0;
+	for (uint8_t i = 0; i < board_band_count(); i++) {
+		if (hz >= board.bands[i].lo_hz && hz <= board.bands[i].hi_hz) {
+			lo = board.bands[i].lo_hz;
+			hi = board.bands[i].hi_hz;
+		}
+	}
+	sm->scope.why = scope_why_not(sm);
+	if (sm->scope.why == RSCOPE_WHY_NONE && hi == 0)
+		sm->scope.why = RSCOPE_WHY_NOT_FM;	// no band of the board holds the channel
+	if (sm->scope.why == RSCOPE_WHY_NONE)
+		scope_begin(&sm->scope.scope, hz, span, lo, hi, now_ms);	// the first quiet poll starts a sweep
+	scope_publish(sm);
+	changed(sm);
+}
+
+// RREQ_SCOPE: a span starts the scope, or starts it over with the new span (other points); STOP ends it
+static void scope_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+{
+	scope_stop(sm, now_ms);
+	if (req->arg >= 0)
+		scope_start(sm, (uint8_t)(req->arg >= SCOPE_SPANS ? SCOPE_SPANS - 1 : req->arg), now_ms);
+}
+
+// The user does something while the scope runs (a request that an APRS job gives way to). A change of channel, mode
+// or what moves the receiver ends the scope; anything else brings the receiver back to the channel first (PTT keys
+// on it) and the scope waits (HELD) until the channel has been quiet SCOPE_RESUME_MS
+static void scope_interrupt(radio_sm_t *sm, const radio_req_t *req, uint8_t flags, uint32_t now_ms)
+{
+	scope_t *s = &sm->scope.scope;
+	if (!scope_on(s) || req->type == RREQ_SCOPE)
+		return;
+	switch (req->type) {
+	case RREQ_HS_ENTER:
+	case RREQ_SCAN:
+	case RREQ_SCAN_VFO:
+	case RREQ_DUAL:
+	case RREQ_SATELLITE_TRACK:
+	case RREQ_T3:
+	case RREQ_AIR_BENCH:
+	case RREQ_POWER_OFF:
+		scope_stop(sm, now_ms);
+		return;
+	default:
+		break;
+	}
+	if ((flags & RQ_RETUNES) != 0) {
+		scope_stop(sm, now_ms);
+		return;
+	}
+	bool away = scope_sweeping(s);
+	scope_hold(s, now_ms);
+	if (away)
+		tune(sm, now_ms);
+	scope_publish(sm);
+}
+
+// Every poll while the scope runs, after the status reading. True: the receiver is off the channel, the poll is the
+// scope's
+static bool scope_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
+{
+	scope_t *s = &sm->scope.scope;
+	if (!scope_on(s))
+		return false;
+	bool away = scope_sweeping(s);
+	if (away) {
+		scope_act_t a = scope_poll(s, now_ms, st->rssi_dbm);
+		if (a == SCOPE_ACT_TUNE)
+			scope_tune(sm, now_ms);
+		else if (a == SCOPE_ACT_HOME)
+			scope_home(sm, now_ms);
+	} else if (scope_home_poll(s, now_ms, scope_busy(sm)) == SCOPE_ACT_TUNE) {
+		scope_tune(sm, now_ms);
+		away = true;	// this poll's reading was the channel's, and the receiver has left it
+	}
+	scope_publish(sm);
+	return away;
+}
+#endif
+
 // --- The requests' own work (radio_sm_request). busy: transmitting, a hotspot or the air bench has the radio ---
 
 // A step request's count, its direction aside
@@ -9365,6 +9539,11 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	if ((flags & RQ_RETUNES) != 0) {
 		scan_stop(sm, dual_running(sm), now_ms);	// dual watch: the change starts from the selected one
 	}
+#if CONFIG_BAND_SCOPE
+	if ((flags & (RQ_ALERT | RQ_KEEP_APRS)) == 0) {
+		scope_interrupt(sm, req, flags, now_ms);	// the receiver back on the channel before the request acts
+	}
+#endif
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 	if (vfo_pick >= 0) {
 		vfo_use(sm, (uint8_t)vfo_pick);
@@ -9459,6 +9638,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 			scan_start(sm, SCAN_VFO, (uint32_t)req->arg, req->arg2, now_ms);
 		}
 		break;
+#endif
+#if CONFIG_BAND_SCOPE
+	case RREQ_SCOPE: scope_request(sm, req, now_ms); break;
 #endif
 	case RREQ_BEEP: beep_request(sm, req, now_ms); break;
 #if CONFIG_VIBRATE
@@ -9693,6 +9875,11 @@ static bool save_allowed(const radio_sm_t *sm, uint32_t now_ms)
 		return false;
 	}
 #endif
+#if CONFIG_BAND_SCOPE
+	if (scope_on(&sm->scope.scope)) {
+		return false;	// a sleeping receiver reads nothing for the scope
+	}
+#endif
 #if CONFIG_VOX
 	if (sm->set.vox != RADIO_VOX_OFF) {
 		return false;	// VOX listens to the microphone; keep the radio fully awake
@@ -9802,8 +9989,8 @@ static uint8_t close_need(const radio_sm_t *sm, const radio_status_t *st, uint8_
 // 0.72 dB a step, 100 = a full-scale peak) with the PCM gain the vocoder adds on DMR (radio_mic_pcm_db). Read only
 // while transmitting; published only when a segment changes, so the screen redraws no more than it must. None (no
 // bar) where the mic can't be measured: no mic_level, or FM on a radio that routes the mic past it there
-// The top at full scale, after the PCM gain: at -6 dBFS ordinary speech on a DM-32 lit every segment (measured
-// without the programming cable, which cuts the radio's own mic; Tyler Kramer, 2026)
+// The top at full scale, after the PCM gain: at -6 dBFS ordinary speech lit every segment on a radio with 12 dB of
+// PCM gain (measured without the programming cable, which can cut the radio's own mic; Tyler Kramer, 2026)
 #define MIC_METER_TOP_DBFS	0	// tuning: the level, dB below full scale, that lights the tenth segment
 #define MIC_METER_SPAN_DB	20	// the ten segments span this much below the top
 uint8_t radio_mic_meter(uint8_t level, int gain_db)
@@ -9938,7 +10125,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	}
 	// codeplug_serial() before zone_edit_busy(): a zone write that moved indexes has its log entry by then
 	if ((sm->reload_pending || codeplug_serial() != sm->codeplug_serial || ZONES_MOVED(sm)) && !ZONE_WRITE_BUSY() &&
-	    !sm->hotspot && !BENCH_HELD(sm) && !sm->ptt && sm->view.state != RS_TX) {
+	    !sm->hotspot && !BENCH_HELD(sm) && !SCOPE_AWAY(sm) && !sm->ptt && sm->view.state != RS_TX) {
 		reload(sm, now_ms);
 		persist(sm, now_ms);
 	}
@@ -9983,7 +10170,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		if (sm->view.state == RS_TX || sm->hotspot || BENCH_HELD(sm)) {
 			sm->retune_due = false;
 			sm->retune_pending = true;
-		} else if (!aprs) {
+		} else if (!aprs && !SCOPE_AWAY(sm)) {
 			tune(sm, now_ms);
 		}
 	}
@@ -10014,6 +10201,12 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_AM_RX
 	if (sm->view.am && own_rx) {
 		st.tone_ok = true;	// no sub-audio in AM; the board gives the AM squelch value (hal_radio.h rx_am)
+	}
+#endif
+#if CONFIG_BAND_SCOPE
+	if (own_rx && scope_service(sm, &st, now_ms)) {
+		outputs(sm);
+		return;		// off the channel for the scope: the reading is a sweep point's
 	}
 #endif
 	sm->view.rssi_dbm = rssi_held(sm, st.rssi_dbm);

@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 Tyler Kramer
+// The band scope engine (docs/spec/radio-features.md 2.3; Tyler Kramer, 2026): which frequency to read next, what each
+// one read, and when to go back to the user's channel. No hardware here: the radio core (radio_sm.c) tunes the receiver
+// and passes each reading in.
+//
+// A sweep reads SCOPE_POINTS frequencies a step apart, centered on the user's channel, one per poll once the receiver
+// has settled. After each sweep the receiver goes back to the user's channel (LOOK): a signal there holds the scope
+// (HELD) until it has been gone SCOPE_RESUME_MS, so a call on the channel is heard whole; otherwise the next sweep
+// starts SCOPE_LOOK_MS later.
+#ifndef RADIO_SCOPE_H
+#define RADIO_SCOPE_H
+
+#include <stdint.h>
+#include <stdbool.h>
+
+#define SCOPE_POINTS		41	// frequencies a sweep reads: the channel and 20 steps each side
+#define SCOPE_CENTER		(SCOPE_POINTS / 2)
+#define SCOPE_SPANS		4	// steps of 5, 12.5, 25 and 50 kHz: +-100, 250, 500 kHz and 1 MHz
+#define SCOPE_NO_LEVEL		INT8_MIN	// a point not read (outside the band, or not yet)
+#define SCOPE_SETTLE_MS		25	// a reading this long after a retune is the new frequency's (one poll)
+#define SCOPE_LOOK_MS		150	// on the user's channel between sweeps: long enough for the squelch to open
+#define SCOPE_RESUME_MS		2000	// a signal on the user's channel ended: sweep again after this long
+
+typedef enum { SCOPE_OFF, SCOPE_SWEEP, SCOPE_LOOK, SCOPE_HELD } scope_phase_t;
+typedef enum { SCOPE_ACT_NONE, SCOPE_ACT_TUNE, SCOPE_ACT_HOME } scope_act_t;
+
+typedef struct {
+	uint8_t phase;		// scope_phase_t
+	uint8_t span;		// 0 .. SCOPE_SPANS - 1
+	uint8_t at;		// SWEEP: the point being read
+	uint32_t center_hz, step_hz;
+	uint32_t lo_hz, hi_hz;	// the band the points must be in (inclusive)
+	uint32_t tuned_ms;	// SWEEP: when the point was tuned
+	uint32_t phase_ms;	// when LOOK began
+	uint32_t heard_ms;	// HELD: the last poll with a signal on the user's channel
+	uint32_t sweep_start_ms;
+	uint16_t sweep_ms;	// the last whole sweep's time
+	uint32_t sweeps;	// whole sweeps
+	int8_t level[SCOPE_POINTS];	// dBm, SCOPE_NO_LEVEL where not read
+} scope_t;
+
+// The step for a span
+uint32_t scope_step_hz(uint8_t span);
+// Point i's frequency
+uint32_t scope_hz(const scope_t *s, uint8_t i);
+// Start on center_hz (in lo_hz .. hi_hz): every level unread, LOOK as if it just ended, so the first poll that finds
+// the channel quiet starts a sweep
+void scope_begin(scope_t *s, uint32_t center_hz, uint8_t span, uint32_t lo_hz, uint32_t hi_hz, uint32_t now_ms);
+void scope_end(scope_t *s);
+static inline bool scope_on(const scope_t *s) { return s->phase != SCOPE_OFF; }
+static inline bool scope_sweeping(const scope_t *s) { return s->phase == SCOPE_SWEEP; }
+// SWEEP: the frequency to tune for the point being read
+static inline uint32_t scope_tune_hz(const scope_t *s) { return scope_hz(s, s->at); }
+// SWEEP: the radio core tuned it
+void scope_tuned(scope_t *s, uint32_t now_ms);
+// SWEEP: the point can't be tuned (a listen-only band): no level, on to the next. TUNE: tune scope_tune_hz; HOME: the
+// sweep is done, back to the user's channel (LOOK)
+scope_act_t scope_skip(scope_t *s, uint32_t now_ms);
+// SWEEP, every poll: a reading past the settle is the point's level, and the sweep moves on (TUNE or HOME as above)
+scope_act_t scope_poll(scope_t *s, uint32_t now_ms, int16_t dbm);
+// LOOK and HELD, every poll on the user's channel. busy: a signal there, the monitor, a transmission. TUNE: a sweep
+// starts (tune scope_tune_hz)
+scope_act_t scope_home_poll(scope_t *s, uint32_t now_ms, bool busy);
+// The radio core went back to the user's channel for something of the user's (PTT): HELD from now
+void scope_hold(scope_t *s, uint32_t now_ms);
+
+#endif

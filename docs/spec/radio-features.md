@@ -173,6 +173,39 @@ so (the debug link's `dual.both`).
 `ui_svc_receivers()` is 2 on such a radio, and `ui_svc_dual_rx(pane)` reports each pane's own receiver while the
 second one has its channel: the dual watch screens then show a call on each pane at once.
 
+### 2.3 Band scope (CONFIG_BAND_SCOPE)
+
+The signal level around the channel, one reading a frequency, drawn as bars. The engine is `core/radio/scope.c`, the
+radio core's part is in `radio_sm.c`, the screen is `core/ui/ui_scope.c` (Tools > Band scope, with the Ferrite theme
+only). Added by Tyler Kramer, 2026.
+
+| Item | Value |
+|---|---|
+| Points | 41: the channel and 20 steps each side |
+| Steps (Up / Down on the screen) | 5, 12.5, 25 or 50 kHz: +-100 kHz, 250 kHz, 500 kHz or 1 MHz. 12.5 kHz to start |
+| A point | Tuned with `hal_radio_t.rx()` in FM, the channel's bandwidth, no tone. The first `status()` at least `SCOPE_SETTLE_MS` (25 ms, one poll) later is its level, `rssi_dbm` clipped to -127..-1 |
+| Points left out | Outside the board's band that holds the channel; in a listen-only band (AM, broadcast: `radio_listen_band`) |
+| A sweep | One point a poll: 41 x 25 ms, about 1 s |
+| Between sweeps | `tune()` puts the receiver back on the channel, with its tone, for `SCOPE_LOOK_MS` (150 ms) |
+| A call on the channel | The squelch opens in the look: the scope holds (`SCOPE_HELD`) and the call plays. The next sweep starts `SCOPE_RESUME_MS` (2 s) after the channel is quiet |
+| PTT, the monitor, any other request of the user | In a sweep, the receiver comes back to the channel first, then the request acts there; the scope holds as for a call |
+| A change of channel, mode, VFO, a scan, dual watch, hotspot, satellite tracking, Tier III, power off | End the scope |
+| Refused (`radio_scope_view_t.why`) | Not FM (DMR, P25, NXDN, AM, broadcast): `RSCOPE_WHY_NOT_FM`. A scan or dual watch on: `RSCOPE_WHY_SCAN`. Transmitting, a hotspot, satellite tracking: `RSCOPE_WHY_BUSY` |
+| While it runs | No battery save, no APRS transmission in a sweep, a codeplug reload or a reference trim retune waits for the sweep's end |
+| Off the channel | The poll's reading is the scope's: no squelch, the view's `rssi_dbm` keeps the channel's |
+
+Requests and views: `radio_req_scope(span)` starts it or changes the span (a new sweep from the first point);
+`radio_req_scope(RADIO_SCOPE_STOP)` ends it, the receiver back on the channel. `radio_get_scope()` copies the engine
+(phase, span, center, step, the levels so far). The view's `scope_phase` and `scope_sweep_ms` are the debug link's
+`scope.phase` and `scope.sweep_ms` (features section).
+
+The screen: bars from -130 dBm (empty) to -50 dBm (full), bright where 10 dB or more over the sweep's quietest point,
+a dashed line over the channel, a cursor (Left / Right, the knob) with its frequency and level. OK opens the VFO on
+the cursor's frequency (`radio_req_vfo_set`); leaving the screen ends the scope.
+
+The settle time is the open question: how soon after a retune a receiver's level is the new frequency's is not
+measured. A sweep across a steady carrier shows it: with too short a settle the carrier's bar lands one point late.
+
 ## 3. FM transmit extras
 
 ### 3.1 Busy channel lockout and TX inhibit

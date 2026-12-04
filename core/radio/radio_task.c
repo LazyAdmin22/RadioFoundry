@@ -96,6 +96,9 @@ static radio_dual_ref_t shared_dual[2];	// dual watch (radio_get_dual), under vi
 static uint8_t shared_dual_sel, shared_dual_at;
 static bool shared_dual_on;
 #endif
+#if CONFIG_BAND_SCOPE
+static radio_scope_view_t shared_scope;	// the band scope (radio_get_scope), under view_lock
+#endif
 static volatile uint32_t shared_serial;
 static volatile bool power_off_busy;	// radio_req_power_off until the radio core is done
 static volatile bool power_off_wanted;	// published view.power_off
@@ -179,6 +182,9 @@ static void publish(void)
 	shared_vfo_ok[sm.vfo_idx & 1u] = sm.vfo_seeded;
 	shared_vfo[!sm.vfo_idx] = sm.vfo_other.ch;
 	shared_vfo_ok[!sm.vfo_idx] = sm.vfo_other.seeded;
+#endif
+#if CONFIG_BAND_SCOPE
+	shared_scope = sm.scope;
 #endif
 #if CONFIG_SCAN
 	shared_dual_on = sm.scan.kind == SCAN_DUAL;
@@ -875,6 +881,23 @@ bool radio_get_dual(radio_dual_ref_t ref[2], uint8_t *sel, uint8_t *at)
 	return false;
 #endif
 }
+
+#if CONFIG_BAND_SCOPE
+// The band scope (Tyler Kramer, 2026). The stop waits for room in the queue: the receiver must come back to the channel
+void radio_req_scope(int8_t span) { post(RREQ_SCOPE, span, span < 0 ? pdMS_TO_TICKS(50) : 0); }
+
+bool radio_get_scope(radio_scope_view_t *out)
+{
+	if (view_lock == NULL) {
+		memset(out, 0, sizeof(*out));
+		return false;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	*out = shared_scope;
+	xSemaphoreGive(view_lock);
+	return scope_on(&out->scope);
+}
+#endif
 void radio_req_beep(uint8_t b) { post(RREQ_BEEP, b, 0); }
 void radio_req_beep_after(uint8_t b, uint32_t delay_ms) { post_pair(RREQ_BEEP, b, delay_ms, 0); }
 void radio_req_vibrate(uint8_t pattern) { post(RREQ_VIBRATE, pattern, 0); }

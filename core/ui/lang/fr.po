@@ -3578,6 +3578,11 @@ msgid "Zones/Chs Received"
 msgstr "Zones/Canaux reçus"
 
 #: core/ui/ui_menus.c
+msgctxt "TOOLS_ROW_BAND_SCOPE"
+msgid "Band scope"
+msgstr "Spectre"
+
+#: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
 msgstr "Double écoute"
@@ -4766,6 +4771,61 @@ msgstr "Suivi non arrêté"
 msgctxt "SATELLITE_TOAST_STOPPED"
 msgid "Tracking stopped"
 msgstr "Suivi arrêté"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_TITLE"
+msgid "Band scope"
+msgstr "Spectre"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_LABEL_SPAN"
+msgid "Span"
+msgstr "Largeur"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_HINT_SPAN"
+msgid "Up/Dn"
+msgstr "Ht/Bas"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_WHY_NOT_FM"
+msgid "Band scope works on FM"
+msgstr "Le spectre fonctionne en FM"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_WHY_SCAN"
+msgid "Stop scan or dual watch first"
+msgstr "Arrêtez balayage/double écoute"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_WHY_BUSY"
+msgid "Radio busy: try again"
+msgstr "Radio occupée : réessayez"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_STATUS_RECEIVING"
+msgid "Receiving on your channel"
+msgstr "Réception sur votre canal"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_STATUS_PAUSED"
+msgid "Paused"
+msgstr "En pause"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_STATUS_STARTING"
+msgid "Starting"
+msgstr "Démarrage"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_LABEL_SWEEP"
+msgid "Sweep"
+msgstr "Balayage"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_HINT"
+msgid "<> move  OK tune  Back"
+msgstr "<> dépl.  OK régler  Ret."
 
 #: core/ui/ui_screens.c
 msgctxt "FERRITE_LABEL_MIC"

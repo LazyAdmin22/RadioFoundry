@@ -41,6 +41,9 @@ typedef struct {
 #endif
 #include "radio/radio_p25.h"
 #include "radio/radio_nxdn.h"
+#if CONFIG_BAND_SCOPE
+#include "radio/scope.h"
+#endif
 
 typedef enum {
 	RS_IDLE,	// receiving, squelch closed
@@ -532,6 +535,10 @@ typedef struct {
 	bool vox_on;		// VOX listens on this channel (the settings' vox, the channel, an FM channel)
 	uint8_t mic_meter;	// TX: the mic meter, 0..100 in tens (10 segments of 2 dB; Tyler Kramer, 2026), 0 otherwise,
 				// RADIO_MIC_METER_NONE while transmitting where the mic can't be measured
+#if CONFIG_BAND_SCOPE
+	uint8_t scope_phase;	// the band scope (Tyler Kramer, 2026): scope_phase_t, SCOPE_OFF while it is off
+	uint16_t scope_sweep_ms;	// ... the last whole sweep's time, 0 before one (radio_get_scope has the levels)
+#endif
 	bool rx_sleeping;	// battery save: the receiver is off for now
 	// Battery
 	uint8_t battery;	// radio_batt_t
@@ -752,6 +759,20 @@ void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel);
 bool radio_get_vfo(uint8_t index, channel_t *out);
 // Dual watch now (CONFIG_SCAN): the two channels, the selected one and the one the receiver is on. False while it is off
 bool radio_get_dual(radio_dual_ref_t ref[2], uint8_t *sel, uint8_t *at);
+#if CONFIG_BAND_SCOPE
+// The band scope (docs/spec/radio-features.md 2.3; Tyler Kramer, 2026): span 0 .. SCOPE_SPANS - 1 starts it on the
+// channel the receiver is on, or changes a running scope's span; RADIO_SCOPE_STOP ends it, back on the channel
+#define RADIO_SCOPE_STOP	(-1)
+void radio_req_scope(int8_t span);
+// Why a start was refused (radio_scope_view_t.why)
+typedef enum { RSCOPE_WHY_NONE, RSCOPE_WHY_NOT_FM, RSCOPE_WHY_SCAN, RSCOPE_WHY_BUSY } radio_scope_why_t;
+typedef struct {
+	scope_t scope;		// the engine: phase, span, center, step, the levels of the sweeps so far
+	uint8_t why;		// radio_scope_why_t: the last start, while the scope is off
+} radio_scope_view_t;
+// A consistent copy; false while the scope is off (out->why then says why the last start was refused)
+bool radio_get_scope(radio_scope_view_t *out);
+#endif
 // DMR repeater roaming (CONFIG_DMR_ROAMING; no-op otherwise; docs/spec/dmr-roaming.md 6.1): the current zone's
 // roaming flag (stored), roam now (a search at once, clears a lock), lock to the current site (RAM only)
 typedef enum {

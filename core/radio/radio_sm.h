@@ -202,6 +202,7 @@ typedef enum {
 #if CONFIG_RADIO_DETOUR
 	RREQ_DETOUR,		// a detour: arg RADIO_DETOUR_MARK (arg2: backstop ms) or _RETURN
 #endif
+	RREQ_SCOPE,		// the band scope (CONFIG_BAND_SCOPE): arg = span, RADIO_SCOPE_STOP to end it
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -413,6 +414,9 @@ typedef struct {
 	bool dual_peek_heard;
 	uint32_t dual_wait_ms;
 #endif
+#endif
+#if CONFIG_BAND_SCOPE
+	radio_scope_view_t scope;	// the band scope (Tyler Kramer, 2026): radio_get_scope's copy is of this
 #endif
 	batt_t batt;
 	uint32_t batt_ms;		// last battery reading

@@ -1587,6 +1587,25 @@ static const flow_t flows_s[] = {
 	{ "S the side key unlocks", "lockkey", "lockkey", "locked=0", 1, false },
 };
 
+#if CONFIG_BAND_SCOPE
+// The band scope (Tyler Kramer, 2026), on the 240 px class the Ferrite layout exists in: in Tools last with the
+// theme only; it opens on an FM channel (Valley rpt, 147.060); Right moves the cursor a step (12.5 kHz) and OK opens
+// the VFO there; Up widens the span; Back leaves it; a DMR channel says why it can't
+static const flow_t flows_scope[] = {
+	{ "B no band scope outside the Ferrite theme", "", "ok 6 up", "screen=tools hides=Band_scope", 3, false },
+	{ "B band scope in Tools", "theme:ferrite down", "ok 6 up ok",
+	  "screen=band-scope shows=Band_scope shows=147.060 shows=Sweep", 4, false },
+	{ "B Right then OK opens the VFO there", "theme:ferrite down ok 6 up ok", "right right right ok",
+	  "screen=home vfo=1 freq=147097500", 4, false },
+	{ "B Up widens the span", "theme:ferrite down ok 6 up ok", "up", "screen=band-scope shows=500_kHz", 1, false },
+	{ "B a call on the channel holds it", "theme:ferrite down ok 6 up ok", "fmrx",
+	  "screen=band-scope shows=Receiving_on_your_channel", 0, false },
+	{ "B Back leaves it", "theme:ferrite down ok 6 up ok", "back", "screen=tools", 1, false },
+	{ "B a DMR channel says why", "theme:ferrite", "ok 6 up ok", "screen=band-scope shows=Band_scope_works_on_FM",
+	  4, false },
+};
+#endif
+
 static void run_flow(const flow_t *f, const sim_geom_t *g, sim_map_t map, const char *mapname)
 {
 	char err[300];
@@ -2458,6 +2477,10 @@ int main(void)
 		run_flow(&flows_f[i], gf, SIM_MAP_F, "F few keys");
 	for (size_t i = 0; i < sizeof flows_s / sizeof flows_s[0]; i++)
 		run_flow(&flows_s[i], sim_geom_find("128x64"), SIM_MAP_S, "S side keys");
+#if CONFIG_BAND_SCOPE
+	for (size_t i = 0; i < sizeof flows_scope / sizeof flows_scope[0]; i++)
+		run_flow(&flows_scope[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "K DM-32");
+#endif
 	printf("# %d flows run\n", flows_run);
 	about_checks();
 	call_screen_checks();

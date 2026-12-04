@@ -224,6 +224,12 @@ static const struct { const char *name, *script; } gallery[] = {
 #endif
 	{ "volume_muted", "softvol volkey down down down down down down down down" },
 	{ "hotspot", "hotspot:on" },
+#if CONFIG_BAND_SCOPE
+	// The band scope (Tyler Kramer, 2026): an FM channel, the call on it that holds it, and a DMR channel it refuses
+	{ "band_scope", "theme:ferrite down ok 6 up ok right right right" },
+	{ "band_scope_rx", "theme:ferrite down ok 6 up ok fmrx" },
+	{ "band_scope_dmr", "theme:ferrite ok 6 up ok" },
+#endif
 };
 
 // More screens for --ellipsis: every settings group and the pages under them, lists scrolled through
@@ -512,7 +518,14 @@ static int run_audit(const char *only)
 #define G_COLOR		1u
 #define G_COLORS	2u
 #define G_THEMES	4u
+// G_FERRITE: a Ferrite layout screen (its script sets the theme), drawn only in the 240 px class it exists in
+#define G_FERRITE	8u
 static const struct { const char *name; unsigned flags; } gallery_color[] = {
+#if CONFIG_BAND_SCOPE
+	{ "band_scope", G_FERRITE },
+	{ "band_scope_rx", G_FERRITE },
+	{ "band_scope_dmr", G_FERRITE },
+#endif
 	{ "home_dmr", G_COLORS | G_THEMES },	// the filled status bar (the default) in the color
 	{ "home_plain", G_COLOR | G_THEMES },	// the plain strip's state pills
 	{ "rx_group", G_THEMES },
@@ -563,6 +576,8 @@ static bool gallery_shot(size_t i, int c, const sim_geom_t *g, char *name, size_
 	unsigned flags = gallery_flags(i);
 	bool theme = c > gal_ncolors;
 	if (g->bpp == 1 && (c > 0 || (flags & G_COLOR)))
+		return false;
+	if ((flags & G_FERRITE) && (c > 0 || g->w < 220))
 		return false;
 	if (c > 0 && !(flags & (theme ? G_THEMES : G_COLORS)))
 		return false;

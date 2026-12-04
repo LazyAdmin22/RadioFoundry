@@ -78,7 +78,7 @@ const hal_power_t dm32_power = {
 	.volume = volume,
 	.switch_on = switch_on,
 	.led = led,
-	.mic_level = HRC_MIC_LEVEL,	// the mic PCM, as on the DM-1801 Pro (Tyler Kramer, 2026: the mic meter, VOX)
+	.mic_level = HRC_MIC_LEVEL,	// the HR_C7000's mic PCM (Tyler Kramer, 2026: the mic meter, VOX)
 	// FM transmit routes the mic to the FM path (GPIO 0x2E), away from the codec ADC the level reads (measured: an
 	// empty level through a whole over; hardware-dm32.md 9)
 	.mic_level_no_fm_tx = true,

@@ -214,6 +214,14 @@ spec = "docs/spec/radio-features.md"
 switch = "DUAL_WATCH"
 spec = "docs/spec/radio-features.md"
 
+# The band scope (Tyler Kramer, 2026): a sweep across a steady carrier (a weather broadcast, or a signal generator)
+# puts its bar on the carrier's frequency; the debug link's scope.phase and scope.sweep_ms follow it
+[feature.band_scope]
+switch = "BAND_SCOPE"
+spec = "docs/spec/radio-features.md"
+planned_tests = ["tests/hil/test_band_scope.py::test_sweep_finds_carrier"]
+manual = "Ferrite theme, an FM channel next to a steady carrier: Tools > Band scope; the brightest bar is on the carrier's frequency, not a step beside it; a call on the channel holds the sweep and plays"
+
 [feature.beep]
 switch = "BEEP"
 spec = "docs/spec/radio-features.md"

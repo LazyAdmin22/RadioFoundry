@@ -1540,6 +1540,43 @@ void radio_req_vfo_set(uint32_t hz)
 	view.ch.tx_hz = vfo_tx_hz;
 	changed();
 }
+#if CONFIG_BAND_SCOPE
+// The band scope (Tyler Kramer, 2026): a sweep done at once, the same made-up levels every time (a strong signal three
+// steps up, a weaker one nine down, the rest noise), held by the channel while it receives; refused off FM
+static radio_scope_view_t sim_scope;
+
+void radio_req_scope(int8_t span)
+{
+	scope_t *s = &sim_scope.scope;
+	scope_end(s);
+	sim_scope.why = RSCOPE_WHY_NONE;
+	if (span >= 0 && (view.ch.mode != RADIO_MODE_FM || view.scan != 0)) {
+		sim_scope.why = view.ch.mode != RADIO_MODE_FM ? RSCOPE_WHY_NOT_FM : RSCOPE_WHY_SCAN;
+	} else if (span >= 0) {
+		scope_begin(s, view.ch.rx_hz, (uint8_t)span, 0u, UINT32_MAX, 0u);
+		for (int i = 0; i < SCOPE_POINTS; i++) {
+			int d = i - (SCOPE_CENTER + 3), e = i - (SCOPE_CENTER - 9);
+			int lv = -124 + (i * 7) % 5 - 2;
+			lv = d == 0 ? -60 : d == 1 || d == -1 ? -76 : d == 2 || d == -2 ? -97 : lv;
+			lv = e == 0 ? -90 : e == 1 || e == -1 ? -106 : lv;
+			s->level[i] = (int8_t)lv;
+		}
+		s->phase = SCOPE_LOOK;
+		s->sweeps = 3;
+		s->sweep_ms = 1050;
+	}
+	changed();
+}
+
+bool radio_get_scope(radio_scope_view_t *out)
+{
+	*out = sim_scope;
+	if (scope_on(&out->scope) && view.state == RS_RX)
+		out->scope.phase = SCOPE_HELD;	// a call on the channel holds it
+	return scope_on(&out->scope);
+}
+#endif
+
 void radio_req_vfo_tx(uint32_t hz)
 {
 	if (!view.vfo || sim_tx_band(hz ? hz : vfo_rx_hz) < 0)
@@ -2642,6 +2679,9 @@ void ui_svc_next_aes_key(channel_t *c)
 
 void sim_reset(const sim_geom_t *g, sim_map_t map)
 {
+#if CONFIG_BAND_SCOPE
+	memset(&sim_scope, 0, sizeof sim_scope);
+#endif
 	emergency_on = false;
 	sim_foreign = sim_held = false;
 	disp.width = g->w;
