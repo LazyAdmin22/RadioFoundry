@@ -95,9 +95,12 @@ static void ferrite_signal(int y, int w, int16_t dbm, bool open)
 }
 
 // The mic meter while transmitting (radio_view_t.mic_meter, 0..100 in tens): "Mic", then ten segments, green, all
-// amber once the top one lights (near full modulation, as on the Ferrite firmware), empty in silence
+// amber once the top one lights (near full modulation, as on the Ferrite firmware), empty in silence. Nothing for
+// RADIO_MIC_METER_NONE
 static void ferrite_mic(int y, int w, uint8_t meter)
 {
+	if (meter == RADIO_MIC_METER_NONE)
+		return;
 	const font_t *f = ui_layout.small;
 	int x = gfx_text(f, 0, y, TR(FERRITE_LABEL_MIC, "Mic"), ui_col.dim) + f->w;
 	int lit = meter / 10;
@@ -2248,7 +2251,7 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 		if (d->privacy)
 			sb_str(&b, " ENC");
 		y = call_line(L->small, y, buf, ui_col.dim);
-		if (fe && y + L->small->h <= L->hint_y) {
+		if (fe && v->mic_meter != RADIO_MIC_METER_NONE && y + L->small->h <= L->hint_y) {
 			y += 2;
 			ferrite_mic(y, w - 2, v->mic_meter);
 			y += L->small->h + 2;
@@ -3254,7 +3257,7 @@ static void dual_activity(const radio_view_t *v, const ui_state_t *s, int y, int
 		}
 		y += sm->h;
 		lines--;
-		if (ferrite() && !v->aprs_tx && lines > 0) {
+		if (ferrite() && !v->aprs_tx && v->mic_meter != RADIO_MIC_METER_NONE && lines > 0) {
 			ferrite_mic(y, w, v->mic_meter);	// the mic meter on a line of its own
 			y += sm->h;
 			lines--;

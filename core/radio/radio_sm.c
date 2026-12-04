@@ -9800,8 +9800,11 @@ static uint8_t close_need(const radio_sm_t *sm, const radio_status_t *st, uint8_
 // The mic meter while transmitting (Tyler Kramer, 2026): after the Ferrite firmware's (10 segments, 2 dB each, the
 // top near full modulation, empty in silence), measured here on the mic PCM (hal_power_t.mic_level: 0..100, about
 // 0.72 dB a step, 100 = a full-scale peak) with the PCM gain the vocoder adds on DMR (radio_mic_pcm_db). Read only
-// while transmitting; published only when a segment changes, so the screen redraws no more than it must
-#define MIC_METER_TOP_DBFS	(-6)	// tuning: the level, dB below full scale, that lights the tenth segment
+// while transmitting; published only when a segment changes, so the screen redraws no more than it must. None (no
+// bar) where the mic can't be measured: no mic_level, or FM on a radio that routes the mic past it there
+// The top at full scale, after the PCM gain: at -6 dBFS ordinary speech on a DM-32 lit every segment (measured
+// without the programming cable, which cuts the radio's own mic; Tyler Kramer, 2026)
+#define MIC_METER_TOP_DBFS	0	// tuning: the level, dB below full scale, that lights the tenth segment
 #define MIC_METER_SPAN_DB	20	// the ten segments span this much below the top
 uint8_t radio_mic_meter(uint8_t level, int gain_db)
 {
@@ -9819,7 +9822,10 @@ uint8_t radio_mic_meter(uint8_t level, int gain_db)
 static void mic_meter_poll(radio_sm_t *sm)
 {
 	uint8_t m = 0;
-	if (sm->view.state == RS_TX && !sm->view.tone_burst && board.power != NULL && board.power->mic_level != NULL) {
+	if (sm->view.state == RS_TX && (board.power == NULL || board.power->mic_level == NULL ||
+			(sm->view.ch.mode == RADIO_MODE_FM && board.power->mic_level_no_fm_tx))) {
+		m = RADIO_MIC_METER_NONE;
+	} else if (sm->view.state == RS_TX && !sm->view.tone_burst) {
 		int gain_db = 0;	// FM: the mic gain setting is the board's (before the meter) or none
 #if CONFIG_DMR
 		if (sm->view.ch.mode != RADIO_MODE_FM)

@@ -1160,6 +1160,31 @@ static void test_channel_step(void)
 	CHECK(sm.view.zone_index == 1);
 }
 
+// The mic meter while transmitting (Tyler Kramer, 2026): the level on the bar; no bar where the mic can't be measured
+// (FM on a radio that routes the mic past its level, or a radio without one); 0 again after the transmission
+static uint8_t p_mic_speech(void) { return 75; }
+
+static void test_mic_meter(void)
+{
+	setup_codeplug();
+	start();
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.set.vox == RADIO_VOX_OFF);
+	fake_power.mic_level = p_mic_speech;
+	req(RREQ_PTT, 1);
+	poll_for(100);
+	CHECK(sm.view.state == RS_TX && sm.view.mic_meter == radio_mic_meter(75, 0) && sm.view.mic_meter > 0);
+	fake_power.mic_level_no_fm_tx = true;
+	poll_for(100);
+	CHECK(sm.view.mic_meter == RADIO_MIC_METER_NONE);
+	fake_power.mic_level_no_fm_tx = false;
+	fake_power.mic_level = NULL;
+	poll_for(100);
+	CHECK(sm.view.mic_meter == RADIO_MIC_METER_NONE);
+	req(RREQ_PTT, 0);
+	poll_for(100);
+	CHECK(sm.view.state != RS_TX && sm.view.mic_meter == 0);
+}
+
 // A channel of a kind this build doesn't run (docs/spec/channel-modes.md 6): tuned in FM with the modem off, the squelch
 // never opens, PTT refused for the mode (before receive only), never a VFO copy, the next channel works as before
 static void test_parked_kind(void)
@@ -5404,12 +5429,13 @@ static void test_ui_glue(void)
 	CHECK(!sm.set.tx_inhibit && sm.set.tot_s == 77 && sm.set.key_beep);
 	ui_svc_apply(UI_SET_TOT_S, 180);
 	CHECK(!sm.set.tx_inhibit && sm.set.tot_s == 180 && sm.set.key_beep);
-	// The mic meter (Tyler Kramer, 2026): 2 dB a segment up to -6 dBFS, empty in silence and below the bottom segment,
-	// the PCM gain after the meter added; never read while not transmitting
+	// The mic meter (Tyler Kramer, 2026): 2 dB a segment up to full scale, empty in silence and below the bottom
+	// segment, the PCM gain after the meter added; never read while not transmitting (test_mic_meter: transmitting)
 	CHECK(radio_mic_meter(0, 0) == 0 && radio_mic_meter(0, 12) == 0);	// silence stays empty at any gain
-	CHECK(radio_mic_meter(92, 0) == 100 && radio_mic_meter(100, 0) == 100);	// -5.8 dBFS and full scale: the top
-	CHECK(radio_mic_meter(75, 0) == 40);	// -18 dBFS: 4 segments over -26
-	CHECK(radio_mic_meter(75, 6) == 70);	// with 6 dB of gain after the meter: -12
+	CHECK(radio_mic_meter(100, 0) == 100);	// full scale: the top
+	CHECK(radio_mic_meter(92, 0) == 70);	// -5.8 dBFS: 7 segments over -20
+	CHECK(radio_mic_meter(75, 0) == 10);	// -18 dBFS: 1 segment
+	CHECK(radio_mic_meter(75, 12) == 70);	// with the DM-32's 12 dB of gain after the meter: -6
 	CHECK(radio_mic_meter(60, 0) == 0);	// -28.8 dBFS: under the bottom segment
 	CHECK(radio_mic_meter(75, -20) == 0 && radio_mic_meter(100, 30) == 100);	// clamped both ways
 	for (unsigned lv = 0; lv < 100; lv++)	// never falls as the level rises
@@ -12018,6 +12044,7 @@ int main(void)
 	test_squelch();
 	test_squelch_voice_peak();
 	test_parked_kind();
+	test_mic_meter();
 	test_tx();
 	test_deny_flash_then_tx();
 	test_timeout();

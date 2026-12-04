@@ -26,6 +26,9 @@ typedef struct {
 	void (*led)(uint8_t which, bool on);
 	// Optional: microphone level 0..100, logarithmic (about 0.7 dB per step, 0 = silence), for VOX
 	uint8_t (*mic_level)(void);
+	// True when mic_level can't hear the microphone during FM transmit (the radio routes it past the level's source
+	// then): the mic meter isn't shown there (Tyler Kramer, 2026)
+	bool mic_level_no_fm_tx;
 	// Optional: run the vibration motor for ms milliseconds and return at once (a call while it runs restarts the time);
 	// NULL when the radio has no motor. The core's vibration alerts use it (core/radio/vibe.c, CONFIG_VIBRATE)
 	void (*vibrate)(uint16_t ms);

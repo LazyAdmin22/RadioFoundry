@@ -155,6 +155,8 @@ typedef enum { RADIO_BATT_OK, RADIO_BATT_LOW, RADIO_BATT_CRITICAL } radio_batt_t
 #define RADIO_DTMF_GAP_MS	60	// shortest pause between two digits: the same digit twice decodes as two
 #define RADIO_DTMF_SHOWN	8	// digits of this transmission the view keeps (the TX screen shows them)
 
+#define RADIO_MIC_METER_NONE	0xFFu	// radio_view_t.mic_meter: transmitting, the mic can't be measured (no bar)
+
 #if CONFIG_DMR
 #define RADIO_ALIAS_MAX		31	// talker alias characters (DMR_TA_TEXT_MAX)
 
@@ -528,7 +530,8 @@ typedef struct {
 	uint16_t dtmf_sent;	// digits sent since start-up
 	bool vox_keyed;		// TX keyed by VOX
 	bool vox_on;		// VOX listens on this channel (the settings' vox, the channel, an FM channel)
-	uint8_t mic_meter;	// TX: the mic meter, 0..100 in tens (10 segments of 2 dB; Tyler Kramer, 2026), 0 otherwise
+	uint8_t mic_meter;	// TX: the mic meter, 0..100 in tens (10 segments of 2 dB; Tyler Kramer, 2026), 0 otherwise,
+				// RADIO_MIC_METER_NONE while transmitting where the mic can't be measured
 	bool rx_sleeping;	// battery save: the receiver is off for now
 	// Battery
 	uint8_t battery;	// radio_batt_t
