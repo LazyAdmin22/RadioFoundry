@@ -8,6 +8,7 @@
 #include "board.h"
 #include "radio/radio_sm.h"
 #include "radio/tones.h"
+#include "radio/mic_gain.h"	// radio_mic_pcm_db: the mic meter
 #include "settings/settings.h"
 #include "config.h"
 #include "hal_dtmf.h"
@@ -9796,6 +9797,42 @@ static uint8_t close_need(const radio_sm_t *sm, const radio_status_t *st, uint8_
 	return polls;
 }
 
+// The mic meter while transmitting (Tyler Kramer, 2026): after the Ferrite firmware's (10 segments, 2 dB each, the
+// top near full modulation, empty in silence), measured here on the mic PCM (hal_power_t.mic_level: 0..100, about
+// 0.72 dB a step, 100 = a full-scale peak) with the PCM gain the vocoder adds on DMR (radio_mic_pcm_db). Read only
+// while transmitting; published only when a segment changes, so the screen redraws no more than it must
+#define MIC_METER_TOP_DBFS	(-6)	// tuning: the level, dB below full scale, that lights the tenth segment
+#define MIC_METER_SPAN_DB	20	// the ten segments span this much below the top
+uint8_t radio_mic_meter(uint8_t level, int gain_db)
+{
+	if (level == 0)
+		return 0;	// silence (or the first reading, before the meter has a block)
+	int dbfs10 = (int)level * 72 / 10 - 720 + gain_db * 10;	// tenths of a dB below full scale
+	int seg = (dbfs10 - (MIC_METER_TOP_DBFS - MIC_METER_SPAN_DB) * 10) * 10 / (MIC_METER_SPAN_DB * 10);
+	if (seg < 0)
+		seg = 0;
+	if (seg > 10)
+		seg = 10;
+	return (uint8_t)(seg * 10);
+}
+
+static void mic_meter_poll(radio_sm_t *sm)
+{
+	uint8_t m = 0;
+	if (sm->view.state == RS_TX && !sm->view.tone_burst && board.power != NULL && board.power->mic_level != NULL) {
+		int gain_db = 0;	// FM: the mic gain setting is the board's (before the meter) or none
+#if CONFIG_DMR
+		if (sm->view.ch.mode != RADIO_MODE_FM)
+			gain_db = radio_mic_pcm_db();	// the vocoder's PCM gain, after the meter
+#endif
+		m = radio_mic_meter(board.power->mic_level(), gain_db);
+	}
+	if (m != sm->view.mic_meter) {
+		sm->view.mic_meter = m;
+		changed(sm);
+	}
+}
+
 #if CONFIG_VOX
 static bool vox_enabled(const radio_sm_t *sm)
 {
@@ -9901,6 +9938,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	}
 	follow_volume(sm);
 	battery_poll(sm, now_ms);
+	mic_meter_poll(sm);	// before anything below may return: the meter follows every poll while transmitting
 #if CONFIG_RADIO_DETOUR
 	detour_poll(sm, now_ms);
 #endif

@@ -528,6 +528,7 @@ typedef struct {
 	uint16_t dtmf_sent;	// digits sent since start-up
 	bool vox_keyed;		// TX keyed by VOX
 	bool vox_on;		// VOX listens on this channel (the settings' vox, the channel, an FM channel)
+	uint8_t mic_meter;	// TX: the mic meter, 0..100 in tens (10 segments of 2 dB; Tyler Kramer, 2026), 0 otherwise
 	bool rx_sleeping;	// battery save: the receiver is off for now
 	// Battery
 	uint8_t battery;	// radio_batt_t

@@ -256,7 +256,8 @@ typedef struct {
 	// copy 60 bytes
 	uint8_t sig_dmr[3];
 	uint8_t sig_fm[3];
-	uint8_t reserved11[2];		// 0
+	uint8_t theme_ext;		// SETTINGS_THEME_EXT_* (Tyler Kramer, 2026; was reserved11[0]: an older record reads 0)
+	uint8_t reserved11[1];		// 0
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;
@@ -362,6 +363,9 @@ static inline void settings_set_aprs_cp_ssid(settings_t *s, uint8_t ssid_plus_1)
 // bits hold the crash report's target (below), and updown_home bit 7 Home's talk line order (0, older records:
 // talkgroup number first, 1: its name first)
 #define SETTINGS_SMALL_MASK	0x03u
+// theme_ext: themes past theme's two bits. With FERRITE set theme holds dark, so firmware from before shows dark
+#define SETTINGS_THEME_EXT_FERRITE	0x01u
+#define SETTINGS_THEME_FERRITE		4u	// the UI's theme value for it (ui_screens.h UI_THEME_FERRITE)
 #define SETTINGS_HOME_LABEL_FIRST	0x80u
 // Each reader has an _of form that takes the field's value, for a caller that read just that field (SETTINGS_FIELD)
 static inline uint8_t settings_theme_of(uint8_t theme) { return theme & SETTINGS_SMALL_MASK; }

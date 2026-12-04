@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: MIT
+# Build the Baofeng DM-32UV firmware with the Ferrite theme and the mic meter, and keep it as a download.
+# Author: Tyler Kramer (with Claude), 2026
+#
+# Runs by hand (Actions > Build DM-32 firmware (Ferrite) > Run workflow) and on every push to the ferrite-theme branch.
+# Uses RadioFoundry's own public C-SKY compiler image, the one its CI builds the DM-32 with. The result,
+# rfoundry_dm32.bin, is the run's "rfoundry_dm32-ferrite" artifact: flash it with
+#   rfoundry flash rfoundry_dm32.bin --board dm32
+# on a radio that already runs RadioFoundry (its DMR codec is kept).
+name: Build DM-32 firmware (Ferrite)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ferrite-theme]
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: dm32-ferrite-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: DM-32 firmware
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+          fetch-depth: 0
+      - name: third_party submodules
+        run: tools/checkout-submodules.sh
+      - name: Build (C-SKY image)
+        run: |
+          set -eu
+          rc=0
+          JOBS=4 tools/docker/csky-toolchain/run.sh make BOARD=dm32 -j4 2>&1 | tee build-dm32.log || rc=$?
+          if [ "$rc" = 3 ]; then
+            echo "::error::The C-SKY compiler image couldn't be pulled from ghcr.io"
+            exit 1
+          fi
+          [ "$rc" = 0 ] || exit "$rc"
+          if grep -E "warning:" build-dm32.log; then
+            echo "::warning::The build printed compiler warnings (listed above)"
+          fi
+          ls -l build/dm32/
+          test -f build/dm32/rfoundry_dm32.bin
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### DM-32 firmware (Ferrite theme)"
+            if [ -f build/dm32/rfoundry_dm32.bin ]; then
+              echo "Built: \`rfoundry_dm32.bin\`, $(stat -c %s build/dm32/rfoundry_dm32.bin) bytes"
+              echo ""
+              echo "SHA-256: \`$(sha256sum build/dm32/rfoundry_dm32.bin | cut -d' ' -f1)\`"
+            else
+              echo "The build failed: see the log."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rfoundry_dm32-ferrite
+          path: |
+            build/dm32/rfoundry_dm32.bin
+            build/dm32/*.map
+            build-dm32.log
+          if-no-files-found: warn

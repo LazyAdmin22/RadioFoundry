@@ -203,6 +203,43 @@ void gfx_clip_off(void)
 	clip_y1 = oy + vh;
 }
 
+static int view_dx, view_dy;	// the views' offset from the screen, for the layout trace
+static int view_depth, base_vw, base_vh;	// how many views are pushed, and the screen's size under them
+
+gfx_view_t gfx_view_push(int x, int y, int w, int h)
+{
+	gfx_view_t saved = { ox, oy, vw, vh, view_dx, view_dy };
+	if (view_depth++ == 0) {
+		base_vw = vw;
+		base_vh = vh;
+	}
+	if (x < 0) x = 0;
+	if (y < 0) y = 0;
+	if (x + w > vw) w = vw - x;
+	if (y + h > vh) h = vh - y;
+	ox += x;
+	oy += y;
+	view_dx += x;
+	view_dy += y;
+	vw = w > 0 ? w : 0;
+	vh = h > 0 ? h : 0;
+	gfx_clip_off();
+	return saved;
+}
+
+void gfx_view_pop(gfx_view_t saved)
+{
+	ox = saved.ox;
+	oy = saved.oy;
+	vw = saved.vw;
+	vh = saved.vh;
+	view_dx = saved.dx;
+	view_dy = saved.dy;
+	if (view_depth > 0)
+		view_depth--;
+	gfx_clip_off();
+}
+
 // Fill a span of one row, already clipped
 static void span(int x0, int x1, int y, color_t c)
 {
@@ -264,8 +301,24 @@ static void edge_pixel(int x, int y, color_t fg, unsigned a)
 #ifdef GFX_FIT_TRACE
 static void trace(gfx_trace_kind_t kind, int x, int y, int w, int h, const char *s)
 {
-	const int clip[4] = { clip_x0 - ox, clip_y0 - oy, clip_x1 - ox, clip_y1 - oy };
-	gfx_draw_trace(kind, x, y, w, h, clip, s);
+	// in the screen's coordinates: a view's (gfx_view_push) moved by its offset
+	const int clip[4] = { clip_x0 - ox + view_dx, clip_y0 - oy + view_dy, clip_x1 - ox + view_dx,
+			      clip_y1 - oy + view_dy };
+	if (view_depth == 0) {
+		gfx_draw_trace(kind, x, y, w, h, clip, s);
+		return;
+	}
+	// The trace sees the whole screen, as with no view: its size and its pixels
+	int sox = ox, soy = oy, svw = vw, svh = vh;
+	ox -= view_dx;
+	oy -= view_dy;
+	vw = base_vw;
+	vh = base_vh;
+	gfx_draw_trace(kind, x + view_dx, y + view_dy, w, h, clip, s);
+	ox = sox;
+	oy = soy;
+	vw = svw;
+	vh = svh;
 }
 #endif
 

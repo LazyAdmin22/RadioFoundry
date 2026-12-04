@@ -78,4 +78,5 @@ const hal_power_t dm32_power = {
 	.volume = volume,
 	.switch_on = switch_on,
 	.led = led,
+	.mic_level = HRC_MIC_LEVEL,	// the mic PCM, as on the DM-1801 Pro (Tyler Kramer, 2026: the mic meter, VOX)
 };

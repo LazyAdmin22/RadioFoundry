@@ -677,4 +677,8 @@ void radio_sm_shown_view(const radio_sm_t *sm, radio_view_t *v);
 // Squelch thresholds for a level (exposed for the tests)
 uint8_t radio_sm_squelch_open_below(uint8_t level);
 
+// The mic meter's 0..100 in tens (radio_view_t.mic_meter) for a hal_power_t.mic_level reading and the PCM gain after
+// it, dB (Tyler Kramer, 2026)
+uint8_t radio_mic_meter(uint8_t level, int gain_db);
+
 #endif

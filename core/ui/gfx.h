@@ -42,6 +42,11 @@ const void *gfx_framebuffer(void);
 // Drawing is clipped to this rectangle (and always to the screen)
 void gfx_clip(int x, int y, int w, int h);
 void gfx_clip_off(void);
+// A view inside the screen (Tyler Kramer, 2026, for the Ferrite theme's cards): until gfx_view_pop, drawing is at
+// x, y of the current view, gfx_width / gfx_height are w, h and the clip is the view. Push returns what pop restores
+typedef struct { int ox, oy, vw, vh, dx, dy; } gfx_view_t;
+gfx_view_t gfx_view_push(int x, int y, int w, int h);
+void gfx_view_pop(gfx_view_t saved);
 
 void gfx_pixel(int x, int y, color_t c);
 color_t gfx_get_pixel(int x, int y);	// RGB565, or 0 / 1 on a 1 bpp panel

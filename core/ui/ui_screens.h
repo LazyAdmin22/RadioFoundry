@@ -188,7 +188,10 @@ typedef struct {
 extern ui_colors_t ui_col;
 // Color theme on color displays (Settings > Display), the values of settings_t.theme. Night is shades of pure red
 // on black, for eyes adapted to the dark: it has no highlight color of its own choosing
-enum { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_HIGH_CONTRAST, UI_THEME_NIGHT, UI_THEME_COUNT };
+// Ferrite (Tyler Kramer, 2026): a near-black blue-gray look with outlined surfaces, a blue highlight with dark text
+// and soft green / amber / red meaning colors, after the Ferrite firmware's dark theme. Stored in settings_t.theme_ext
+// (theme reads dark there, so older firmware shows the dark theme)
+enum { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_HIGH_CONTRAST, UI_THEME_NIGHT, UI_THEME_FERRITE, UI_THEME_COUNT };
 // After ui_layout_init; a value out of range is the dark theme
 void ui_theme_set(uint8_t theme);
 uint8_t ui_theme_get(void);

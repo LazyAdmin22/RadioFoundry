@@ -318,6 +318,8 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_VIBRATE:
 		return (SETTINGS_FIELD(ui_flags) & SETTINGS_UI_NO_VIBRATE) == 0;
 	case UI_SET_THEME:
+		if (SETTINGS_FIELD(theme_ext) & SETTINGS_THEME_EXT_FERRITE)
+			return SETTINGS_THEME_FERRITE;
 		return settings_theme_of(SETTINGS_FIELD(theme));
 	case UI_SET_ACCENT:
 		return SETTINGS_FIELD(accent) & SETTINGS_ACCENT_COLOR;
@@ -499,7 +501,11 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_AUTO_OFF_MIN:
 		st = settings_begin();
 		if (id == UI_SET_THEME) {
-			st->theme = (uint8_t)((st->theme & ~SETTINGS_SMALL_MASK) | clamp16(value, 0, 3));
+			// Ferrite (Tyler Kramer, 2026) is its own bit over dark, so firmware from before shows dark
+			bool ferrite = value == SETTINGS_THEME_FERRITE;
+			st->theme_ext = (uint8_t)(ferrite ? st->theme_ext | SETTINGS_THEME_EXT_FERRITE :
+						  st->theme_ext & ~SETTINGS_THEME_EXT_FERRITE);
+			st->theme = (uint8_t)((st->theme & ~SETTINGS_SMALL_MASK) | (ferrite ? 0 : clamp16(value, 0, 3)));
 		} else if (id == UI_SET_ACCENT) {
 			st->accent = (uint8_t)((st->accent & ~SETTINGS_ACCENT_COLOR) |
 					       clamp16(value, 0, SETTINGS_ACCENT_COLOR));

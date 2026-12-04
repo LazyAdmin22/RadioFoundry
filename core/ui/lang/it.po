@@ -3638,6 +3638,11 @@ msgid "Night (red)"
 msgstr "Notte (rosso)"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_THEME_FERRITE"
+msgid "Ferrite"
+msgstr "Ferrite"
+
+#: core/ui/ui_menus.c
 msgctxt "VALUE_DEFAULT"
 msgid "Default"
 msgstr "Predefinito"
@@ -4761,6 +4766,11 @@ msgstr "Tracciamento non fermato"
 msgctxt "SATELLITE_TOAST_STOPPED"
 msgid "Tracking stopped"
 msgstr "Tracciamento fermato"
+
+#: core/ui/ui_screens.c
+msgctxt "FERRITE_LABEL_MIC"
+msgid "Mic"
+msgstr "Mic"
 
 #: core/ui/ui_screens.c
 msgctxt "TOP_STATE_IDLE"

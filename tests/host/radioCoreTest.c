@@ -5404,6 +5404,17 @@ static void test_ui_glue(void)
 	CHECK(!sm.set.tx_inhibit && sm.set.tot_s == 77 && sm.set.key_beep);
 	ui_svc_apply(UI_SET_TOT_S, 180);
 	CHECK(!sm.set.tx_inhibit && sm.set.tot_s == 180 && sm.set.key_beep);
+	// The mic meter (Tyler Kramer, 2026): 2 dB a segment up to -6 dBFS, empty in silence and below the bottom segment,
+	// the PCM gain after the meter added; never read while not transmitting
+	CHECK(radio_mic_meter(0, 0) == 0 && radio_mic_meter(0, 12) == 0);	// silence stays empty at any gain
+	CHECK(radio_mic_meter(92, 0) == 100 && radio_mic_meter(100, 0) == 100);	// -5.8 dBFS and full scale: the top
+	CHECK(radio_mic_meter(75, 0) == 40);	// -18 dBFS: 4 segments over -26
+	CHECK(radio_mic_meter(75, 6) == 70);	// with 6 dB of gain after the meter: -12
+	CHECK(radio_mic_meter(60, 0) == 0);	// -28.8 dBFS: under the bottom segment
+	CHECK(radio_mic_meter(75, -20) == 0 && radio_mic_meter(100, 30) == 100);	// clamped both ways
+	for (unsigned lv = 0; lv < 100; lv++)	// never falls as the level rises
+		CHECK(radio_mic_meter((uint8_t)(lv + 1), 0) >= radio_mic_meter((uint8_t)lv, 0));
+	CHECK(sm.view.state != RS_TX && sm.view.mic_meter == 0);	// not transmitting: 0
 	fake_power.mic_level = NULL;
 
 	// Messages: delete through the data service
@@ -5498,6 +5509,9 @@ static void test_ui_settings(void)
 	CHECK(ui_svc_setting_set(UI_SET_GPS, 0) && ui_svc_setting_get(UI_SET_GPS) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_THEME, -3) && ui_svc_setting_get(UI_SET_THEME) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_THEME, 9) && ui_svc_setting_get(UI_SET_THEME) == 3);	// night, the last
+	// Ferrite (Tyler Kramer, 2026): its own bit, theme's two bits read dark for firmware from before; another theme clears it
+	CHECK(ui_svc_setting_set(UI_SET_THEME, 4) && ui_svc_setting_get(UI_SET_THEME) == 4);
+	CHECK(ui_svc_setting_set(UI_SET_THEME, 1) && ui_svc_setting_get(UI_SET_THEME) == 1);
 	CHECK(ui_svc_setting_set(UI_SET_THEME, 0));
 	// Stored values the setters never write (an older or a damaged record) read back as each getter's fallback or
 	// clamp. Each getter reads its own field of the settings in force (SETTINGS_FIELD), so every width is covered:

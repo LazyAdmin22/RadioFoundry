@@ -27,6 +27,153 @@ static uint8_t ui_theme;
 static uint8_t ui_accent;	// UI_ACCENT_*
 static bool ui_strip_fill;
 
+// --- Ferrite layout (Tyler Kramer, 2026) ---
+// With the Ferrite theme on a color panel of the 240 px class, Home and dual watch draw their channels in outlined
+// cards (blue when selected, green receiving, red transmitting), the chips in boxes, the signal as a segmented meter
+// with its level in dBm, and the hint row's key names bold white with the action in gray. Elsewhere the theme is its
+// colors alone. Every other theme draws exactly as before
+static bool ferrite(void)
+{
+	return CONFIG_UI_COLOR && ui_theme == UI_THEME_FERRITE && gfx_bpp() != 1 && gfx_width() >= 180;
+}
+
+// A card: a rounded outline thick pixels wide in edge around the surface color (the hint row's)
+static void ferrite_card(int x, int y, int w, int h, color_t edge, int thick)
+{
+	gfx_round_fill(x, y, w, h, edge);
+	gfx_round_fill(x + thick, y + thick, w - 2 * thick, h - 2 * thick, ui_col.hint_bg);
+}
+
+// A chip: its text in a box on the Ferrite layout, plain elsewhere. Returns where the caller's gap (one cell) starts
+static int chip_text(const font_t *f, int x, int y, const char *s, color_t c)
+{
+	if (!ferrite())
+		return gfx_text(f, x, y, s, c);
+	int tw = gfx_text_width(f, s);
+	gfx_rect(x, y - 1, tw + 8, f->h + 2, ui_col.line);
+	gfx_text(f, x + 4, y, s, c);
+	return x + tw + 8 - f->w / 2;
+}
+
+// The segmented meter: up to 16 rounded segments for -120 .. -60 dBm, lit in on
+static void ferrite_meter(int x, int y, int w, int h, int16_t dbm, color_t on)
+{
+	int seg = w / 10;
+	if (seg > 16)
+		seg = 16;
+	if (seg < 4)
+		seg = 4;
+	int pitch = w / seg;
+	int lit = (dbm + 120) * seg / 60;
+	if (lit < 0)
+		lit = 0;
+	if (lit > seg)
+		lit = seg;
+	if (dbm > -120 && dbm < 0 && lit == 0)
+		lit = 1;
+	for (int i = 0; i < seg; i++)
+		gfx_round_fill(x + i * pitch, y, pitch - 2, h, i < lit ? on : ui_col.line);
+}
+
+// The meter with the level in dBm at the right ("-71 dBm", "-- dBm" before the first reading), w wide at y. Bright
+// while a signal opens the receiver, gray otherwise
+static void ferrite_signal(int y, int w, int16_t dbm, bool open)
+{
+	const font_t *f = ui_layout.small;
+	char buf[16];
+	sbuf_t b;
+	sb_init(&b, buf, sizeof buf);
+	if (dbm < 0)
+		sb_i32(&b, dbm);
+	else
+		sb_str(&b, "--");
+	sb_str(&b, " dBm");
+	int lw = gfx_text_width(f, "-120 dBm");	// a fixed room, so the meter doesn't jump as the level changes
+	int tw = gfx_text_width(f, buf);
+	gfx_text(f, w - tw, y, buf, open ? ui_col.fg : ui_col.dim);
+	ferrite_meter(0, y + f->h / 4 + 1, w - lw - f->w, f->h / 2, dbm < 0 ? dbm : -130, open ? ui_col.rx : ui_col.dim);
+}
+
+// The mic meter while transmitting (radio_view_t.mic_meter, 0..100 in tens): "Mic", then ten segments, green, all
+// amber once the top one lights (near full modulation, as on the Ferrite firmware), empty in silence
+static void ferrite_mic(int y, int w, uint8_t meter)
+{
+	const font_t *f = ui_layout.small;
+	int x = gfx_text(f, 0, y, TR(FERRITE_LABEL_MIC, "Mic"), ui_col.dim) + f->w;
+	int lit = meter / 10;
+	int pitch = (w - x) / 10;
+	if (pitch < 3)
+		return;
+	color_t on = meter >= 90 ? ui_col.warn : ui_col.rx;
+	for (int i = 0; i < 10; i++)
+		gfx_round_fill(x + i * pitch, y + f->h / 4 + 1, pitch - 2, f->h / 2, i < lit ? on : ui_col.line);
+}
+
+// A frequency the Ferrite way: MHz and kHz in f ("453.625"), the last two digits small and gray ("00"), then extra
+// (an offset) small and gray. Returns the x after it
+static int ferrite_freq(const font_t *f, int x, int y, uint32_t hz, const char *extra, color_t c)
+{
+	const font_t *sm = ui_layout.small;
+	char buf[16];
+	sbuf_t b;
+	sb_init(&b, buf, sizeof buf);
+	sb_u32(&b, hz / 1000000u, 1);
+	sb_chr(&b, '.');
+	sb_u32(&b, (hz / 1000u) % 1000u, 3);
+	x = gfx_text(f, x, y, buf, c);
+	int base = y + f->ascent;
+	sb_init(&b, buf, sizeof buf);
+	sb_u32(&b, (hz % 1000u) / 10u, 2);
+	x = gfx_text(sm, x + 1, base - sm->ascent, buf, ui_col.dim);
+	if (extra != NULL && extra[0])
+		x = gfx_text(sm, x + sm->w, base - sm->ascent, extra, ui_col.dim);
+	return x;
+}
+
+// Is word the name of a key? (a hint group starts with one: "OK Menu", "* Quick", "Back stop")
+static bool ferrite_key_word(const char *s, size_t n)
+{
+	static const char *const keys[] = { "OK", "Back", "*", "#", "PTT", "Up/Dn", "Hold", "0-9", "1-9", "Menu",
+		"Side", "Knob", "Esc", "Enter", "Exit", "A/B", "P1", "P2", "F" };
+	for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++)
+		if (strlen(keys[i]) == n && memcmp(keys[i], s, n) == 0)
+			return true;
+	return n == 1 && s[0] >= '0' && s[0] <= '9';
+}
+
+// A hint row's text: on the Ferrite layout each group's key name in fg and the rest in gray, else all in fg
+static void hint_text(const font_t *f, int x, int y, const char *s, color_t fg)
+{
+	if (!ferrite()) {
+		gfx_text(f, x, y, s, fg);
+		return;
+	}
+	char part[64];
+	const char *p = s;
+	while (*p) {
+		bool start = p == s || (p - s >= 2 && p[-1] == ' ' && p[-2] == ' ');
+		size_t n = 0;
+		if (start) {
+			while (p[n] && p[n] != ' ')
+				n++;
+		}
+		bool key = start && n > 0 && ferrite_key_word(p, n);
+		if (!key) {	// up to the next group (two spaces) or the end
+			n = 0;
+			while (p[n] && !(n > 0 && p[n] == ' ' && p[n + 1] == ' '))
+				n++;
+			while (p[n] == ' ')
+				n++;
+		}
+		if (n >= sizeof part)
+			n = sizeof part - 1;
+		memcpy(part, p, n);
+		part[n] = 0;
+		x = gfx_text(f, x, y, part, key ? ui_col.fg : ui_col.dim);
+		p += n;
+	}
+}
+
 // The highlight color over the theme's own (Settings > Display), one shade per color for both the filled status strip
 // (reverse video: the color as background, text and icons black) and the focus highlight (black text), so the two
 // match; also Home's channel number. All are light shades: black on each is at least 7.5:1 after RGB565 rounding.
@@ -73,6 +220,16 @@ static void accent_apply(void)
 		c = RGB565(255, 255, 255);	// high contrast has no gray: its default strip is white
 	ui_col.strip_bg = c;
 	ui_col.strip_warn = warn[a];
+	if (ui_theme == UI_THEME_FERRITE) {
+		// Ferrite: the strip is never filled (ui_draw_top), and the highlight is a light color with dark text:
+		// its own blue by default, else the chosen color
+		if (a == UI_ACCENT_DEFAULT)
+			c = ui_col.focus;
+		ui_col.focus = c;
+		ui_col.focus_fg = RGB565(0x08, 0x12, 0x1F);
+		ui_col.chnum = c;
+		return;
+	}
 	if (a != UI_ACCENT_DEFAULT) {
 		ui_col.focus = c;
 		ui_col.focus_fg = RGB565(0, 0, 0);
@@ -136,6 +293,23 @@ void ui_theme_set(uint8_t theme)
 		ui_col.focus = RGB565(0, 0, 255);
 		ui_col.hint_bg = RGB565(0, 0, 0);
 		ui_col.priv = RGB565(0, 255, 255);
+	} else if (theme == UI_THEME_FERRITE) {
+		// Ferrite (Tyler Kramer, 2026): near-black blue-gray ground, cool off-white text, blue-gray secondary text
+		// and rules, soft meaning colors. Eleven solid colors, so the anti-aliased edges keep their palette room
+		ui_col.bg = RGB565(0x0B, 0x0D, 0x10);
+		ui_col.fg = RGB565(0xF0, 0xF3, 0xF6);
+		ui_col.dim = RGB565(0x9A, 0xA3, 0xAE);
+		ui_col.line = RGB565(0x2A, 0x2F, 0x36);
+		ui_col.tx = RGB565(0xE5, 0x48, 0x4D);
+		ui_col.rx = RGB565(0x7C, 0xE3, 0x8B);
+		ui_col.warn = RGB565(0xF5, 0xC5, 0x42);
+		ui_col.idle = RGB565(0x2A, 0x2F, 0x36);
+		ui_col.focus = RGB565(0x4D, 0xA3, 0xFF);
+		ui_col.hint_bg = RGB565(0x11, 0x14, 0x18);
+		ui_col.priv = RGB565(0xB5, 0x9C, 0xFF);
+		ui_col.idle_fg = ui_col.dim;	// a quiet IDLE: the word in secondary text on a rule-gray pill
+		accent_apply();
+		return;
 	} else {
 		ui_col.bg = RGB565(0, 0, 0);
 		ui_col.fg = RGB565(255, 255, 255);
@@ -431,7 +605,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 		pfg = ui_col.pill_dark_fg;
 	// A filled strip (Settings > Display) draws on its own background in black, warnings in a dark shade that reads on
 	// it (accent_apply); the idle pill turns inverse on it, RX / TX / NO TX keep their colors and words (P5)
-	bool filled = CONFIG_UI_COLOR && ui_strip_fill && gfx_bpp() != 1;
+	bool filled = CONFIG_UI_COLOR && ui_strip_fill && gfx_bpp() != 1 && ui_theme != UI_THEME_FERRITE;
 	color_t sbg = filled ? ui_col.strip_bg : ui_col.bg, sfg = filled ? ui_col.pill_dark_fg : ui_col.fg;
 	color_t swarn = filled ? ui_col.strip_warn : ui_col.warn;
 	if (filled && st == RS_IDLE) {
@@ -813,11 +987,11 @@ void ui_draw_hint(const char *text, bool toast)
 		rw = w - 2 * margin;
 	if (right[0]) {
 		gfx_text_fit(f, right, rw, fit, sizeof fit);
-		gfx_text(f, w - margin - gfx_text_width(f, fit), L->hint_y, fit, fg);
+		hint_text(f, w - margin - gfx_text_width(f, fit), L->hint_y, fit, fg);
 	}
 	if (left[0]) {
 		gfx_text_fit(f, left, w - 2 * margin - (right[0] ? rw + f->w : 0), fit, sizeof fit);
-		gfx_text(f, margin, L->hint_y, fit, fg);
+		hint_text(f, margin, L->hint_y, fit, fg);
 	}
 }
 
@@ -1256,7 +1430,7 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 			sb_str(&b, "SQ");
 			sb_u32(&b, v->squelch, 1);
 			if (x + gfx_text_width(f, buf) <= w)
-				gfx_text(f, x, y, buf, ui_col.fg);
+				chip_text(f, x, y, buf, ui_col.fg);
 		}
 		return;
 	}
@@ -1265,13 +1439,13 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 		// No sub-audio tone, always 12.5 kHz, no FM squelch: the power, then the NAC heard (F7E: any)
 		if (pw_temp)
 			x = gfx_text(f, x, y, GLYPH_DOT, ui_col.warn);
-		x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
+		x = chip_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
 #if CONFIG_P25
 		sb_init(&b, buf, sizeof buf);
 		sb_str(&b, "NAC ");
 		sb_hex(&b, v->p25.rx_nac, 3);
 		if (x + gfx_text_width(f, buf) <= w)
-			gfx_text(f, x, y, buf, ui_col.fg);
+			chip_text(f, x, y, buf, ui_col.fg);
 #endif
 		return;
 	}
@@ -1279,14 +1453,14 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 		// The same for NXDN: the power, the RAN sent and the rate
 		if (pw_temp)
 			x = gfx_text(f, x, y, GLYPH_DOT, ui_col.warn);
-		x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
+		x = chip_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
 #if CONFIG_NXDN
 		sb_init(&b, buf, sizeof buf);
 		sb_str(&b, "RAN ");
 		sb_u32(&b, v->nxdn.tx_ran, 1);
 		sb_str(&b, (v->nxdn.flags & RADIO_NXDN_9600) != 0 ? " 9600" : " 4800");
 		if (x + gfx_text_width(f, buf) <= w)
-			gfx_text(f, x, y, buf, ui_col.fg);
+			chip_text(f, x, y, buf, ui_col.fg);
 #endif
 		return;
 	}
@@ -1310,24 +1484,28 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 			sb_tone(&b, &v->ch.rx_tone);
 		}
 	}
-	x = gfx_text(f, x, y, buf, tone_temp ? ui_col.warn : ui_col.fg) + f->w;
+	x = chip_text(f, x, y, buf, tone_temp ? ui_col.warn : ui_col.fg) + f->w;
 	bool bw_temp = (v->temp & RADIO_TEMP_BW) != 0;
 	if (bw_temp)
 		x = gfx_text(f, x, y, GLYPH_DOT, ui_col.warn);
-	x = gfx_text(f, x, y, v->ch.bw == RADIO_BW_25K ? "25k" : "12.5k", bw_temp ? ui_col.warn : ui_col.fg) + f->w;
+	x = chip_text(f, x, y, v->ch.bw == RADIO_BW_25K ? "25k" : "12.5k", bw_temp ? ui_col.warn : ui_col.fg) + f->w;
 	if (pw_temp)
 		x = gfx_text(f, x, y, GLYPH_DOT, ui_col.warn);
-	x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
+	x = chip_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
 	sb_init(&b, buf, sizeof buf);
 	sb_str(&b, "SQ");
 	sb_u32(&b, v->squelch, 1);
 	if (x + gfx_text_width(f, buf) <= w)
-		gfx_text(f, x, y, buf, ui_col.fg);
+		chip_text(f, x, y, buf, ui_col.fg);
 }
 
 // RX signal meter: segments for -120 .. -60 dBm
 static void draw_meter(int x, int y, int w, int h, int16_t dbm)
 {
+	if (ferrite()) {
+		ferrite_meter(x, y, w, h, dbm, ui_col.rx);
+		return;
+	}
 	int seg = 10;
 	int pitch = w / seg;
 	int lit = (dbm + 120) * seg / 60;
@@ -1859,15 +2037,15 @@ static void draw_chips_dmr(const radio_view_t *v, const ui_state_t *s)
 			sb_str(&b, GLYPH_DOT);
 		sb_str(&b, k ? "CC" : "TS");
 		sb_u32(&b, k ? (v->dmr.active ? v->dmr.cc : v->ch.color_code) : (v->dmr.ts ? v->dmr.ts : v->ch.timeslot), 1);
-		x = gfx_text(f, x, L->chips_y, buf, temp ? ui_col.warn : ui_col.fg) + f->w;
+		x = chip_text(f, x, L->chips_y, buf, temp ? ui_col.warn : ui_col.fg) + f->w;
 	}
 	if (v->dmr.rmo)
-		x = gfx_text(f, x, L->chips_y, "Rpt", ui_col.fg) + f->w;	// a repeater channel; the signal bars show it heard
+		x = chip_text(f, x, L->chips_y, "Rpt", ui_col.fg) + f->w;	// a repeater channel; the signal bars show it heard
 #if CONFIG_DMR_ROAMING
 	// Roaming here: Roam, Lock when locked to the site, amber Roam? when the site is weak (dmr-roaming.md 6.2)
 	if (v->roam.state != RROAM_STATE_OFF) {
 		bool lock = v->roam.state == RROAM_STATE_LOCKED;
-		x = gfx_text(f, x, L->chips_y, lock ? TR(HOME_CHIP_ROAM_LOCK, "Lock") : v->roam.weak ?
+		x = chip_text(f, x, L->chips_y, lock ? TR(HOME_CHIP_ROAM_LOCK, "Lock") : v->roam.weak ?
 			TR(HOME_CHIP_ROAM_WEAK, "Roam?") : TR(HOME_CHIP_ROAM, "Roam"),
 			     v->roam.weak ? ui_col.warn : ui_col.fg) + f->w;
 	}
@@ -1875,20 +2053,20 @@ static void draw_chips_dmr(const radio_view_t *v, const ui_state_t *s)
 	bool pw_temp = v->power != channel_power(v);
 	if (pw_temp)
 		x = gfx_text(f, x, L->chips_y, GLYPH_DOT, ui_col.warn);
-	x = gfx_text(f, x, L->chips_y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
+	x = chip_text(f, x, L->chips_y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
 	if (L->zone_y < 0 && v->vfo && !v->ch.rx_only && v->ch.tx_hz != v->ch.rx_hz) {
 		// A split VFO with no top row for its TX frequency: the offset here ("+600k")
 		sb_init(&b, buf, sizeof buf);
 		sb_split(&b, v->ch.rx_hz, v->ch.tx_hz);
 		if (x + gfx_text_width(f, buf) <= gfx_width())
-			x = gfx_text(f, x, L->chips_y, buf, ui_col.warn) + f->w;
+			x = chip_text(f, x, L->chips_y, buf, ui_col.warn) + f->w;
 	}
 	// Measured, not counted: a translation may be longer
 	const char *dmon = TR(HOME_CHIP_DMON, "DMon"), *priv = TR(HOME_CHIP_PRIVACY, "Priv");
 	if ((v->dmr.hear_all || s->hear_all) && x + gfx_text_width(f, dmon) <= gfx_width())
-		x = gfx_text(f, x, L->chips_y, dmon, ui_col.warn) + f->w;	// digital monitor (FM's is "Mon")
+		x = chip_text(f, x, L->chips_y, dmon, ui_col.warn) + f->w;	// digital monitor (FM's is "Mon")
 	if ((s->privacy || v->dmr.privacy) && x + gfx_text_width(f, priv) <= gfx_width())
-		gfx_text(f, x, L->chips_y, priv, ui_col.priv);
+		chip_text(f, x, L->chips_y, priv, ui_col.priv);
 }
 
 #if CONFIG_DMR_TRUNK
@@ -2022,6 +2200,17 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 	}
 	gfx_clear(ui_col.bg);
 	int y = ui_draw_top(v, s, NULL, title) + 1;
+	// Ferrite (Tyler Kramer, 2026): the call in a card to the hint row, red transmitting, green receiving (gray for a
+	// call not played); its text inside, as below
+	bool fe = ferrite();
+	gfx_view_t fview = { 0, 0, 0, 0, 0, 0 };
+	if (fe) {
+		color_t ec = v->state == RS_TX ? ui_col.tx : d->state == RDMR_RX ? ui_col.rx : ui_col.line;
+		ferrite_card(2, y + 1, w - 4, L->hint_y - y - 4, ec, 2);
+		fview = gfx_view_push(7, 0, w - 14, gfx_height());
+		w = gfx_width();
+		y += 6;
+	}
 
 	if (v->state == RS_TX) {
 		const char *word = TR(STATE_TALKING, "TALKING");
@@ -2059,13 +2248,30 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 		if (d->privacy)
 			sb_str(&b, " ENC");
 		y = call_line(L->small, y, buf, ui_col.dim);
+		if (fe && y + L->small->h <= L->hint_y) {
+			y += 2;
+			ferrite_mic(y, w - 2, v->mic_meter);
+			y += L->small->h + 2;
+		}
 		sb_init(&b, buf, sizeof buf);
 		sb_mmss(&b, v->tx_elapsed_ms / 1000u);
 		if (v->tot_s) {
 			sb_str(&b, TR(PART_OF, " of "));	// the time-out
 			sb_mmss(&b, v->tot_s);
 		}
-		call_line(L->small, y, buf, ui_col.fg);
+		y = call_line(L->small, y, buf, ui_col.fg);
+		if (fe) {
+			// The time-out as a bar filling toward its end
+			if (v->tot_s && y + 6 <= L->hint_y - 6) {
+				uint32_t el = v->tx_elapsed_ms / 1000u;
+				int bw = w - 2;
+				int fill = el >= v->tot_s ? bw : (int)((uint32_t)bw * el / v->tot_s);
+				gfx_round_fill(0, y + 3, bw, 5, ui_col.line);
+				if (fill > 0)
+					gfx_round_fill(0, y + 3, fill < 3 ? 3 : fill, 5, ui_col.fg);
+			}
+			gfx_view_pop(fview);
+		}
 		ui_draw_hint(d->state == RDMR_TX_ENDING ? TR(CALL_HINT_FINISHING, "Finishing the call") :
 			TR(CALL_HINT_RELEASE_PTT, "Release PTT to stop"), false);
 		return;
@@ -2074,9 +2280,17 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 	// Receiving: the caller large, then ID, alias, talkgroup, signal
 	sb_init(&b, buf, sizeof buf);
 	sb_caller(&b, &d->call);
-	const font_t *big = gfx_text_width(L->large, buf) <= w ? L->large : L->medium;
+	int cw = w;
+	if (fe && !d->call.group) {
+		// Ferrite: a private call says so in a violet tag at the caller's right
+		const char *pw = TR(VALUE_PRIVATE, "Private");
+		int tw = gfx_text_width(L->small, pw) + 8;
+		gfx_pill(L->small, w - tw, y + 2, L->small->h, pw, ui_col.pill_dark_fg, ui_col.priv);
+		cw = w - tw - L->small->w;
+	}
+	const font_t *big = gfx_text_width(L->large, buf) <= cw ? L->large : L->medium;
 	char fit[40];
-	gfx_text_fit(big, buf, w, fit, sizeof fit);
+	gfx_text_fit(big, buf, cw, fit, sizeof fit);
 	gfx_text(big, 0, y, fit, d->call.emergency ? ui_col.warn : (d->state == RDMR_RX ? ui_col.fg : ui_col.dim));
 	y += big->h;
 	sb_init(&b, buf, sizeof buf);
@@ -2130,8 +2344,23 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 	} else {
 		sb_init(&b, buf, sizeof buf);
 		sb_call_dst(&b, &d->call);
-		y = call_line(L->small, y, buf, ui_col.fg);
+		if (fe && y + L->small->h <= L->hint_y) {
+			// Ferrite: how long the call has lasted at the right
+			char dur[12];
+			sbuf_t db;
+			sb_init(&db, dur, sizeof dur);
+			sb_mmss(&db, d->call_ms / 1000u);
+			int dw = gfx_text_width(L->small, dur);
+			gfx_text(L->small, w - dw, y, dur, ui_col.fg);
+			gfx_view_t lv = gfx_view_push(0, 0, w - dw - L->small->w, gfx_height());
+			y = call_line(L->small, y, buf, ui_col.fg);
+			gfx_view_pop(lv);
+		} else {
+			y = call_line(L->small, y, buf, ui_col.fg);
+		}
 	}
+	if (fe)
+		y += 4;
 	if (y + L->small->h <= L->hint_y) {
 		int16_t dbm = d->rssi_dbm != 0 ? d->rssi_dbm : v->rssi_dbm;
 		sb_init(&b, buf, sizeof buf);
@@ -2141,6 +2370,8 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 		gfx_text(L->small, w - tw, y, buf, ui_col.fg);
 		draw_meter(0, y + L->small->h / 4, w - tw - L->small->w, L->small->h / 2, dbm);
 	}
+	if (fe)
+		gfx_view_pop(fview);
 	ui_draw_hint(d->state == RDMR_RX_OTHER ? TR(CALL_HINT_MON_DMON, "MON: digital monitor") :
 		TR(HINT_PTT_REPLIES, "PTT replies"), false);
 }
@@ -2245,13 +2476,17 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			break;
 		}
 #endif
-		sb_i32(&b, v->rssi_dbm);
-		sb_str(&b, " dBm");
-		int tw = gfx_text_width(big, buf);
-		gfx_text(big, w - tw, y, buf, ui_col.fg);
-		draw_meter(0, y + big->h / 4, w - tw - big->w, big->h / 2, v->rssi_dbm);
-		if (!two)
-			break;
+		if (ferrite()) {
+			y2 = y;		// the card above has the meter and the level: the words only
+		} else {
+			sb_i32(&b, v->rssi_dbm);
+			sb_str(&b, " dBm");
+			int tw = gfx_text_width(big, buf);
+			gfx_text(big, w - tw, y, buf, ui_col.fg);
+			draw_meter(0, y + big->h / 4, w - tw - big->w, big->h / 2, v->rssi_dbm);
+			if (!two)
+				break;
+		}
 #if CONFIG_AIR
 		if (air_rx) {
 			air_call_line(&ac, sm, y2);
@@ -2465,6 +2700,81 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 	gfx_text(f, 0, y, fit, v->state == RS_TX ? ui_col.tx : v->state == RS_RX ? ui_col.rx : ui_col.fg);
 }
 
+// Home on the Ferrite layout (Tyler Kramer, 2026): the channel in a card (zone, number and name, what PTT talks to,
+// the frequency, chips, the meter with dBm), the activity under it. The usual pieces draw inside the card's view, in
+// the usual rows moved apart for it, so every mode and state reads as on the plain layout
+static void draw_home_ferrite(const radio_view_t *v, const ui_state_t *s)
+{
+	ui_layout_t saved = ui_layout;
+	ui_layout_t *L = &ui_layout;
+	const font_t *sm = L->small;
+	int w = gfx_width();
+	bool dmr = v->ch.mode == RADIO_MODE_DMR;
+	// An FM channel's frequency gets the large row the talk line had (its offset beside it); a DMR channel's goes
+	// under its talk target. The VFO, typing and the states the talk line explains keep the plain rows
+	bool tx_shown = v->state == RS_TX || v->state == RS_TX_DENIED;
+	bool fm_freq = v->ch.mode == RADIO_MODE_FM && !v->vfo && !s->entry && !v->am && !v->bcast && !v->ch.rx_only &&
+		       v->ch.tx_hz != 0 && !tx_shown;
+	bool dmr_freq = dmr && !v->vfo && !s->entry;
+	int in = 7;			// the card's edge and its padding
+	int top = L->strip_h + 2;
+	int y = top + 5;
+	L->zone_y = y;
+	y += sm->h + 2;
+	L->channel_y = y;
+	y += L->large->h;
+	int freq_y = y;
+	if (fm_freq) {
+		y += L->large->h + 2;
+	} else {
+		L->talk_y = y;
+		y += L->medium->h;
+		freq_y = y;
+		if (dmr_freq)
+			y += L->medium->h + 2;
+	}
+	y += 3;
+	L->chips_y = y;
+	y += sm->h + 5;
+	int meter_y = y;
+	y += sm->h;
+	int bottom = y + 5;
+	bool open = v->state == RS_RX || (v->state == RS_IDLE && v->monitor && !dmr);
+	color_t edge = tx_shown ? ui_col.tx : open ? ui_col.rx : ui_col.focus;
+	ferrite_card(2, top, w - 4, bottom - top, edge, 2);
+
+	gfx_view_t view = gfx_view_push(in, 0, w - 2 * in, gfx_height());
+	int iw = gfx_width();
+	draw_place(v, s);
+	if (fm_freq) {
+		char off[16] = "";
+		if (v->ch.tx_hz != v->ch.rx_hz) {
+			sbuf_t b;
+			sb_init(&b, off, sizeof off);
+			sb_split(&b, v->ch.rx_hz, v->ch.tx_hz);
+		}
+		ferrite_freq(L->large, 0, freq_y, v->ch.rx_hz, off, ui_col.fg);
+	} else {
+		draw_talk(v, s->label_first);
+		if (dmr_freq)
+			ferrite_freq(L->medium, 0, freq_y, v->ch.rx_hz, NULL, ui_col.fg);
+	}
+	draw_chips(v, s);
+	if (v->state == RS_TX)
+		ferrite_mic(meter_y, iw, v->mic_meter);	// transmitting: how hard the mic drives it, in the meter's place
+	else
+		ferrite_signal(meter_y, iw, v->rssi_dbm, open);
+	gfx_view_pop(view);
+
+	L->sep_y = -1;
+	L->activity_y = bottom + 6;
+	L->activity_h = L->hint_y - L->activity_y;
+	view = gfx_view_push(4, 0, w - 8, gfx_height());
+	draw_activity(v, s);
+	gfx_view_pop(view);
+	ui_layout = saved;
+}
+
 void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 {
 #if CONFIG_DUAL_WATCH
@@ -2487,6 +2797,8 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 	ui_draw_top(v, s, NULL, NULL);
 	if (s->large_text) {
 		draw_home_large(v, s);
+	} else if (ferrite() && ui_layout.zone_y >= 0) {
+		draw_home_ferrite(v, s);
 	} else {
 		draw_place(v, s);
 		draw_talk(v, s->label_first);
@@ -2544,7 +2856,12 @@ static int dual_right(const font_t *rf, int x_end, int y, int row_h, int min_x, 
 }
 
 // Where a pane's text starts: right of its tag, which is sized from the layout's name font
-static int dual_tag_w(const font_t *nf) { return nf->w + (nf->w >= 12 ? 10 : nf->w >= 8 ? 6 : 4); }
+static int dual_tag_w(const font_t *nf)
+{
+	if (ferrite())
+		return nf->w + 4;	// Ferrite: a slimmer tag, more room for the name inside the card
+	return nf->w + (nf->w >= 12 ? 10 : nf->w >= 8 ? 6 : 4);
+}
 static int dual_x0(const font_t *nf) { return dual_tag_w(nf) + (ui_layout.small->w + 1) / 2; }
 static int dual_pill_w(const char *word)
 {
@@ -2660,6 +2977,11 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 	} else if (sel) {
 		tbg = ui_col.fg;
 		tfg = ui_col.bg;
+	}
+	if (ferrite() && !tx && !rx) {
+		// Ferrite: each slot its own color, A blue and B amber, filled when selected
+		tbg = sel ? (i ? ui_col.warn : ui_col.focus) : ui_col.bg;
+		tfg = sel ? ui_col.pill_dark_fg : (i ? ui_col.warn : ui_col.focus);
 	}
 	bool busy = p->busy && !rx && !tx;
 	if (tbg != ui_col.bg)
@@ -2932,6 +3254,11 @@ static void dual_activity(const radio_view_t *v, const ui_state_t *s, int y, int
 		}
 		y += sm->h;
 		lines--;
+		if (ferrite() && !v->aprs_tx && lines > 0) {
+			ferrite_mic(y, w, v->mic_meter);	// the mic meter on a line of its own
+			y += sm->h;
+			lines--;
+		}
 	} else if (d->pane[0].rx && d->pane[1].rx && lines == 1) {
 		// two receivers, a call on each
 		gfx_text(sm, 0, y, TR(DUAL_STATE_RECEIVING_ON_BOTH, "Receiving on A and B"), ui_col.rx);
@@ -2949,7 +3276,22 @@ static void dual_activity(const radio_view_t *v, const ui_state_t *s, int y, int
 			if (k)
 				sb_str(&b, TR(DUAL_STATE_MUTED, ", muted"));
 			int x = gfx_text(sm, 0, y, buf, ui_col.rx) + sm->w;
-			if (w - x >= 4 * sm->w)
+			if (ferrite() && lines >= 2) {
+				// Ferrite: the meter and the level in dBm on a line of their own under the words
+				y += sm->h;
+				lines--;
+				ferrite_signal(y, w, d->pane[i].rssi_dbm, true);
+			} else if (ferrite()) {
+				// One line only: the level in dBm at its right
+				char lv[16];
+				sbuf_t lb;
+				sb_init(&lb, lv, sizeof lv);
+				sb_i32(&lb, d->pane[i].rssi_dbm);
+				sb_str(&lb, " dBm");
+				int lw = gfx_text_width(sm, lv);
+				if (x + lw <= w)
+					gfx_text(sm, w - lw, y, lv, ui_col.fg);
+			} else if (!ferrite() && w - x >= 4 * sm->w)
 				draw_meter(x, y + sm->h / 4, w - x, sm->h / 2, d->pane[i].rssi_dbm);
 			y += sm->h;
 			lines--;
@@ -3028,15 +3370,45 @@ void ui_draw_home_dual(const radio_view_t *v, const ui_state_t *s)
 		dual_large(v, s);
 	} else {
 		int top = L->strip_h, gap = gfx_height() >= UI_TALL_PX ? 6 : 2, pad;
+		bool fe = ferrite();
+		int in = 5, edge = 5;	// Ferrite: a card's edge and padding at the sides, and above and below its text
+		if (fe) {
+			top += 2;
+			gap = 4;
+		}
 		dual_fit_t fit;
-		dual_choose(L->hint_y - top, gap, &fit, &pad);
+		dual_choose(L->hint_y - top - (fe ? 4 * edge : 0), gap, &fit, &pad);
 		const dual_fit_t *ft = &fit;
 		const font_t *sm = L->small;
 		int ph = dual_pane_h(ft) + 2 * pad;
+		// The names' font for the room they get: inside the cards on the Ferrite layout
+		gfx_view_t nview = gfx_view_push(fe ? in : 0, 0, fe ? w - 2 * in : w, gfx_height());
 		const font_t *f0 = dual_name_font(s, 0, ft->name), *f1 = dual_name_font(s, 1, ft->name);
+		gfx_view_pop(nview);
 		dual_nf = f0->h < f1->h ? f0 : f1;
 		if (dual_nf->h < ft->target->h)
 			dual_nf = ft->target;	// never smaller than the row under it: a long name is shortened instead
+		if (fe) {
+			// Each pane in a card: blue when selected, green receiving, red transmitting
+			int ch = ph + 2 * edge;
+			for (int i = 0; i < 2; i++) {
+				int cy = top + i * (ch + gap);
+				bool tx = v->state == RS_TX && s->dual.sel == i, rx = !tx && s->dual.pane[i].rx;
+				bool sel = s->dual.sel == i;
+				color_t ec = tx ? ui_col.tx : rx ? ui_col.rx : sel ? ui_col.focus : ui_col.line;
+				ferrite_card(2, cy, w - 4, ch, ec, tx || rx || sel ? 2 : 1);
+				gfx_view_t view = gfx_view_push(in, cy + edge, w - 2 * in, ph);
+				dual_pane(v, s, i, 0, ph, pad, ft);
+				gfx_view_pop(view);
+			}
+			int ay = top + 2 * ch + gap + 4;
+			gfx_view_t view = gfx_view_push(4, 0, w - 8, gfx_height());
+			dual_activity(v, s, ay, ft->act ? (L->hint_y - ay) / sm->h : 0);
+			gfx_view_pop(view);
+			ui_draw_banner(s);
+			ui_draw_bottom(s, dual_hint(v, s));
+			return;
+		}
 		dual_pane(v, s, 0, top, ph, pad, ft);
 		gfx_hline(0, top + ph + gap / 2, w, ui_col.line);
 		dual_pane(v, s, 1, top + ph + gap, ph, pad, ft);
@@ -3469,7 +3841,7 @@ void ui_draw_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l
 			x = gfx_text(f, 0, ry + pad, " ", fg);
 		if (it.num) {
 			char n[3] = { it.num, ' ', 0 };
-			x = gfx_text(f, x, ry + pad, n, focus ? fg : (gfx_bpp() == 1 ? fg : ui_col.dim));
+			x = gfx_text(f, x, ry + pad, n, focus ? fg : (gfx_bpp() == 1 ? fg : ferrite() ? ui_col.focus : ui_col.dim));
 		}
 		char val[48];
 		if (it.flags & UI_ITEM_EDIT) {
@@ -3903,15 +4275,26 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
 		if (focus) {
 			bg = s->quick_edit ? ui_col.warn : ui_col.focus;
 			fg = gfx_bpp() == 1 ? ui_col.bg : s->quick_edit ? ui_col.pill_dark_fg : ui_col.focus_fg;
-			gfx_fill(x0 + 1, y0 + 1, x1 - x0 - 1, y1 - y0 - 1, bg);
 		}
-		gfx_rect(x0, y0, x1 - x0 + 1, y1 - y0 + 1, ui_col.line);
+		if (ferrite()) {
+			// Ferrite: each tile a card with a gap around it, the selected one filled
+			if (focus)
+				gfx_round_fill(x0 + 2, y0 + 2, x1 - x0 - 3, y1 - y0 - 3, bg);
+			else
+				ferrite_card(x0 + 2, y0 + 2, x1 - x0 - 3, y1 - y0 - 3, ui_col.line, 1);
+		} else {
+			if (focus)
+				gfx_fill(x0 + 1, y0 + 1, x1 - x0 - 1, y1 - y0 - 1, bg);
+			gfx_rect(x0, y0, x1 - x0 + 1, y1 - y0 + 1, ui_col.line);
+		}
 		gfx_clip(x0 + 1, y0 + 1, x1 - x0 - 1, y1 - y0 - 1);
 		// The key's digit, half a character, then the name (it ends before the next tile's digit)
 		char key[2] = { label[0], 0 };
-		int nx = gfx_text(lf, x0 + 2, y0 + 1, key, fg) + lf->w / 2;
-		gfx_text_fit(lf, label + 1, x1 - nx - (cx < 2 ? lf->w / 2 : 1), fit, sizeof fit);	// a gap before the next tile
-		gfx_text(lf, nx, y0 + 1, fit, focus ? fg : ok ? ui_col.dim : fg);
+		bool fe = ferrite();
+		int nx = gfx_text(lf, x0 + (fe ? 3 : 2), y0 + (fe ? 3 : 1), key,
+				  fe && !focus && ok ? ui_col.focus : fg) + lf->w / 2;
+		gfx_text_fit(lf, label + 1, x1 - nx - (fe ? 2 : cx < 2 ? lf->w / 2 : 1), fit, sizeof fit);	// a gap before the next tile
+		gfx_text(lf, nx, y0 + (fe ? 3 : 1), fit, focus ? fg : ok ? ui_col.dim : fg);
 		if (focus && s->quick_edit) {
 			// Editing: arrows around the value say Up/Dn changes it
 			sbuf_t vb;
