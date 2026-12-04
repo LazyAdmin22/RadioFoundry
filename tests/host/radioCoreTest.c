@@ -1222,6 +1222,12 @@ static void test_band_scope(void)
 		dl_text_init(&t, buf, sizeof buf);
 		debuglink_view_scope(&sm.view, &t);
 		CHECK(!t.full && strstr(buf, "scope.built=1\nscope.phase=1\nscope.sweep_ms=0\n") != NULL);
+#if CONFIG_BCAST_RDS
+		// The rds section off the broadcast band: nothing heard (Tyler Kramer, 2026)
+		dl_text_init(&t, buf, sizeof buf);
+		debuglink_view_rds(&t);
+		CHECK(!t.full && strstr(buf, "rds.built=1\nrds.pi=0\nrds.groups=0\nrds.bad=0\nrds.ps=\nrds.rt=\n") != NULL);
+#endif
 	}
 	poll_for(SCOPE_POINTS * RADIO_POLL_MS);
 	CHECK(sm.scope.scope.sweeps == 1 && sm.scope.scope.phase == SCOPE_LOOK && sm.view.scope_phase == SCOPE_LOOK);
@@ -4352,6 +4358,13 @@ bool radio_get_vfo(uint8_t index, channel_t *out)
 	*out = sm.vfo_other.ch;
 	return sm.vfo_other.seeded;
 }
+#if CONFIG_BCAST_RDS
+bool radio_get_rds(rds_text_t *out)
+{
+	*out = sm.rds.shown;
+	return out->pi != 0;
+}
+#endif
 bool radio_get_dual(radio_dual_ref_t ref[2], uint8_t *sel, uint8_t *at)
 {
 	ref[0] = sm.dual[0];

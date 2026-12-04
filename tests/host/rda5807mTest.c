@@ -4,7 +4,7 @@
 // describes (chip ID, soft reset, TUNE / SEEK cleared by the chip with STC set some polls later, seek wrapping the band
 // once, stations by frequency), first on a register-level bus, then through the bit-banged I2C master
 // (drivers/bus/i2c_gpio) and a pin-level I2C slave model of the chip's random-access mode at address 0x11, last as the
-// board's hal_bcast_t (rda5807m_hal)
+// board's hal_bcast_t (rda5807m_hal), with an RDS group waiting in 0x0C-0x0F (RDSR, BLERA / BLERB, ABCD_E)
 #include <stdio.h>
 #include <string.h>
 #include "bcast/rda5807m/rda5807m.h"
@@ -32,6 +32,9 @@ static struct {
 	uint16_t log_reg[32], log_val[32];
 	int nlog;
 	bool bus_fail;
+	bool rds_ready, rds_e;	// RDSR, ABCD_E
+	uint8_t bler_a, bler_b;
+	uint16_t rds_blk[4];
 } chip;
 
 static uint8_t band_of(void) { return (uint8_t)((chip.reg[3] >> 2) & 3u); }
@@ -111,12 +114,16 @@ static uint16_t chip_read(uint8_t r)
 			chip.reg[2] &= (uint16_t)~RDA5807M_SEEK;	// cleared by the chip
 		}
 		int s = station_at(khz_of(chip.readchan));
-		return (uint16_t)((chip.stc ? RDA5807M_STC : 0) | (chip.sf ? RDA5807M_SF : 0) |
+		return (uint16_t)((chip.rds_ready ? RDA5807M_RDSR : 0) | (chip.stc ? RDA5807M_STC : 0) | (chip.sf ? RDA5807M_SF : 0) |
 			(s >= 0 && chip.st_stereo[s] ? RDA5807M_ST : 0) | chip.readchan);
 	}
 	if (r == 0x0B) {
 		int s = station_at(khz_of(chip.readchan));
-		return (uint16_t)(((s >= 0 ? chip.st_rssi : 10u) << 9) | (s >= 0 ? RDA5807M_FM_TRUE : 0) | RDA5807M_FM_READY);
+		return (uint16_t)(((s >= 0 ? chip.st_rssi : 10u) << 9) | (s >= 0 ? RDA5807M_FM_TRUE : 0) | RDA5807M_FM_READY |
+			(chip.rds_e ? RDA5807M_ABCD_E : 0) | (chip.bler_a << RDA5807M_BLERA_SHIFT) | (chip.bler_b << RDA5807M_BLERB_SHIFT));
+	}
+	if (r >= 0x0C && r <= 0x0F) {
+		return chip.rds_blk[r - 0x0C];
 	}
 	return r < 0x10 ? chip.reg[r] : 0;
 }
@@ -504,7 +511,7 @@ static void h_enable(bool on) { brd.enabled = on; brd.enables++; }
 static void h_path(bool on) { brd.path = on; }
 static void h_delay(uint32_t ms) { brd.delays_ms += (int)ms; }
 static const rda5807m_hal_cfg_t hal_cfg = {
-	.bus = &gpio, .delay_ms = h_delay, .enable = h_enable, .audio_path = h_path, .cfg = { .seek_th = 8 },
+	.bus = &gpio, .delay_ms = h_delay, .enable = h_enable, .audio_path = h_path, .cfg = { .seek_th = 8, .rds = true },
 	.start_khz = 100000,
 };
 
@@ -542,6 +549,21 @@ static void test_hal(void)
 		CHECK(h->status(&st));
 	}
 	CHECK(!st.tuning && st.khz == 104700 && st.station && st.stereo);
+	// RDS: the decoder is on; a group is read only after a status that saw RDSR, once, with that status's error levels
+	CHECK(chip.reg[2] & RDA5807M_RDS_EN);
+	bcast_rds_t g;
+	CHECK(h->rds != NULL && !h->rds(&g));
+	chip.rds_ready = true;
+	chip.bler_a = 3;
+	chip.bler_b = 1;
+	const uint16_t grp[4] = { 0xC201, 0x0402, 0x1234, 0x4142 };
+	memcpy(chip.rds_blk, grp, sizeof grp);
+	CHECK(h->status(&st));
+	CHECK(h->rds(&g) && memcmp(g.blk, grp, sizeof grp) == 0 && g.err_a == 3 && g.err_b == 1);
+	CHECK(!h->rds(&g));		// read: none new until the next status
+	chip.rds_e = true;		// E blocks (MMBS) aren't RDS
+	CHECK(h->status(&st) && !h->rds(&g));
+	chip.rds_ready = chip.rds_e = false;
 	// A seek ends on a station and the next power-up comes back to it
 	CHECK(h->tune(90000));
 	CHECK(h->seek(true));

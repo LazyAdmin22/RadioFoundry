@@ -39,6 +39,8 @@ static struct {
 	uint32_t khz, sig_khz;
 	uint8_t rssi, volume;
 	int power_calls, tune_calls;
+	uint16_t rds[16][4];	// RDS groups the receiver gives, one a poll (rds_n of them, from rds_at)
+	int rds_n, rds_at;
 } bc;
 
 static bool b_power(bool on)
@@ -72,9 +74,18 @@ static bool b_status(bcast_status_t *st)
 	return true;
 }
 static void b_audio(bool on) { bc.audio = on; }
+static bool b_rds(bcast_rds_t *g)
+{
+	if (!bc.on || bc.rds_at >= bc.rds_n) {
+		return false;
+	}
+	memcpy(g->blk, bc.rds[bc.rds_at++], sizeof g->blk);
+	g->err_a = g->err_b = 0;
+	return true;
+}
 static const hal_bcast_t fake_bcast = {
 	.lo_khz = 65000, .hi_khz = 108000, .grid_khz = 50, .power = b_power, .tune = b_tune, .seek = b_seek,
-	.volume = b_volume, .status = b_status, .audio = b_audio,
+	.volume = b_volume, .status = b_status, .audio = b_audio, .rds = b_rds,
 };
 
 static void r_init(void) {}
@@ -678,6 +689,43 @@ static void test_bcast_vfo(void)
 	CHECK(sm.view.am && sm.view.ch.mode == RADIO_MODE_FM);
 }
 
+#if CONFIG_BCAST_RDS
+// RDS station text (Tyler Kramer, 2026): the groups the receiver gives become the name once heard twice, a change the
+// screens hear of; another frequency and leaving the broadcast band start it over
+static void test_bcast_rds(void)
+{
+	start();
+	req(RREQ_ZONE_POS, 6);	// WXYZ 101.100
+	run(50);
+	CHECK(sm.view.bcast && sm.rds.shown.ps[0] == '\0');
+	static const char name[] = "WXYZ FM ";
+	for (int i = 0; i < 8; i++) {
+		int seg = i % 4;
+		bc.rds[i][0] = 0x1234;
+		bc.rds[i][1] = (uint16_t)seg;
+		bc.rds[i][2] = (uint16_t)i;	// each group its own: heard, not read again
+		bc.rds[i][3] = (uint16_t)(((uint8_t)name[seg * 2] << 8) | (uint8_t)name[seg * 2 + 1]);
+	}
+	bc.rds_n = 8;
+	bc.rds_at = 0;
+	uint32_t serial = sm.serial;
+	run(400);
+	CHECK(bc.rds_at == 8);
+	CHECK(strcmp(sm.rds.shown.ps, "WXYZ FM") == 0 && sm.rds.shown.pi == 0x1234 && sm.rds_khz == 101100);
+	CHECK(sm.serial != serial);
+
+	// Another frequency (the VFO, a seek): from nothing
+	bc.khz = 101300;
+	run(50);
+	CHECK(sm.rds.shown.ps[0] == '\0' && sm.rds.shown.pi == 0 && sm.rds_khz == 101300);
+
+	// Off the broadcast band: the receiver is off and nothing is kept
+	req(RREQ_ZONE_POS, 2);
+	run(50);
+	CHECK(!bc.on && sm.rds_khz == 0 && sm.rds.shown.pi == 0);
+}
+#endif
+
 int main(void)
 {
 	test_helpers();
@@ -690,6 +738,9 @@ int main(void)
 	test_bcast_dead();
 	test_bcast_step();
 	test_bcast_vfo();
+#if CONFIG_BCAST_RDS
+	test_bcast_rds();
+#endif
 	printf("# radioListenBandsTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
 }

@@ -463,6 +463,10 @@ where stations are in the Americas. For 100 kHz steps set **Settings > Talk & li
 Either way you can type any frequency, 90.2 for example. In the air band **Auto** steps 25 kHz; set the VFO step to
 8.33 kHz for the narrow channels.
 
+With the Ferrite theme, Home shows a station's RDS name and radio text (the song or show, if the station sends it)
+under the channel card. They appear a few seconds after you tune in, once the radio has received each part twice, and
+clear when you tune elsewhere. A weak station may show its name only, or nothing.
+
 ## Channels the radio can't use
 
 Channels outside the radio's bands don't transmit ("Outside ..."). Receive-only channels show "RX only" as the talk

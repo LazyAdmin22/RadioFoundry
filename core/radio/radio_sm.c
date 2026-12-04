@@ -898,6 +898,11 @@ static void bcast_power(radio_sm_t *sm, bool on)
 	board.bcast->audio(false);
 	board.bcast->power(false);
 	sm->bcast_on = false;
+#if CONFIG_BCAST_RDS
+	rds_reset(&sm->rds);
+	sm->rds_khz = 0;
+	changed(sm);
+#endif
 }
 
 // Broadcast or not for what view.ch says now (radio_bcast.h): on a broadcast channel the receiver is switched on and
@@ -914,6 +919,28 @@ static void bcast_tune(radio_sm_t *sm)
 	sm->view.bcast_fault = !sm->bcast_on || !board.bcast->tune(radio_bcast_khz(sm->view.ch.rx_hz));
 }
 
+#if CONFIG_BCAST_RDS
+// RDS station text (airband-and-broadcast.md 4.6; Tyler Kramer, 2026): from nothing on each new frequency (a tune, a
+// seek's steps), then the group the receiver decoded since the last poll, if any. A poll every 25 ms keeps up with
+// the 11.4 groups a second a station sends
+static void bcast_rds(radio_sm_t *sm, uint32_t khz, bool tuning)
+{
+	if (khz != sm->rds_khz) {
+		bool had = sm->rds.shown.pi != 0 || sm->rds.shown.ps[0] != '\0' || sm->rds.shown.rt[0] != '\0';
+		rds_reset(&sm->rds);
+		sm->rds_khz = khz;
+		if (had)
+			changed(sm);
+	}
+	bcast_rds_t g;
+	if (khz == 0 || tuning || board.bcast->rds == NULL || !board.bcast->rds(&g))
+		return;
+	uint16_t pi = sm->rds.shown.pi;
+	if (rds_group(&sm->rds, g.blk, g.err_a, g.err_b) || sm->rds.shown.pi != pi)
+		changed(sm);
+}
+#endif
+
 // The squelch and the meter on the broadcast receiver's signal strength; its volume follows the radio's
 static void bcast_status(radio_sm_t *sm, radio_status_t *st)
 {
@@ -921,6 +948,9 @@ static void bcast_status(radio_sm_t *sm, radio_status_t *st)
 	bool got = sm->bcast_on && board.bcast->status(&bs);
 	uint8_t rssi = got ? bs.rssi : 0;
 	sm->view.bcast_khz = got ? bs.khz : 0;
+#if CONFIG_BCAST_RDS
+	bcast_rds(sm, got ? bs.khz : 0, got && bs.tuning);
+#endif
 	st->rssi_dbm = (int16_t)(rssi + RADIO_BCAST_DBUV_DBM);
 	st->noise = radio_bcast_noise(rssi);
 	st->carrier = false;
@@ -8547,6 +8577,9 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_BCAST_FM
 	sm->bcast_audio_out = -1;
 	sm->bcast_volume_out = -1;
+#endif
+#if CONFIG_BCAST_RDS
+	rds_reset(&sm->rds);
 #endif
 	sm->red_out = -1;
 #if CONFIG_DUAL_WATCH

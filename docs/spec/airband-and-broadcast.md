@@ -114,7 +114,8 @@ From the public datasheet (RDA Microelectronics, rev 1.1; register summary check
 | 0x02 | DHIZ b15, DMUTE b14 (1 = audio), MONO, BASS, RCLK non-calibrate b11, RCLK direct b10, SEEKUP b9, SEEK b8, SKMODE b7 (0 = wrap), CLK_MODE b6:4, RDS_EN b3, NEW_METHOD b2, SOFT_RESET b1, ENABLE b0 |
 | 0x03 | CHAN b15:6, TUNE b4, BAND b3:2 (2 = 76-108, 3 = 65-76 with 0x07 b9), SPACE b1:0 (2 = 50 kHz) |
 | 0x04 / 0x05 / 0x07 | de-emphasis 50 us b11 / INT_MODE, SEEKTH b11:8, LNA port b7:6, VOLUME b3:0 / soft blend threshold, 65M mode b9, soft blend b1 |
-| 0x0A / 0x0B | STC b14, SF b13, ST b10, READCHAN b9:0 / RSSI b15:9, FM_TRUE b8, FM_READY b7 |
+| 0x0A / 0x0B | RDSR b15 (a new RDS group), STC b14, SF b13, ST b10, READCHAN b9:0 / RSSI b15:9, FM_TRUE b8, FM_READY b7, ABCD_E b4 (1 = E blocks, not RDS), BLERA b3:2, BLERB b1:0 (block A's and B's errors: 0 none, 1 1-2 corrected, 2 3-5 corrected, 3 uncorrectable) |
+| 0x0C-0x0F | RDS blocks A, B, C, D of the group RDSR announced |
 
 The driver tunes 65-76 and 76-108 MHz on a 50 kHz grid, keeps shadows so TUNE and SEEK are never written twice, and
 follows the chip's STC. The board supplies the bus; `drivers/bus/i2c_gpio` is a bit-banged master (open-drain SDA,
@@ -158,12 +159,32 @@ are on its hardware page.
 The board decides how the broadcast reaches the speaker. The core keeps the channel receiver's audio off while the
 broadcast plays, so the two never ask for the speaker at once (hal_bcast.h `audio`).
 
+### 4.6 RDS station text
+
+`CONFIG_BCAST_RDS` (Tyler Kramer, 2026). A receiver with an RDS decoder gives each group it decodes through
+`hal_bcast_t.rds` (optional): blocks A-D and its error levels for blocks A and B. The RDA5807M turns its decoder on
+(0x02 RDS_EN) when the board's `rda5807m_cfg_t.rds` says so; `status()` reads RDSR and the levels, `rds()` then reads
+0x0C-0x0F once. The decoder is `core/radio/rds.c`, pure.
+
+| Item | Behavior |
+|---|---|
+| Name (PS) | group 0A / 0B: two characters in block D at segment B b1:0. Shown once all four segments are confirmed; ends trimmed |
+| Radio text (RT) | group 2A: four characters in blocks C and D, 2B: two in block D, at segment B b3:0. Shown once every segment up to 0x0D (or all 16) is confirmed. A new A/B flag (B b4) starts a new message; the one shown stays until the new one is whole |
+| Errors | a group with block B above level 1 is dropped (`rds.bad`). Block A's code (PI) is taken at level 0 or 1 only. The RDA5807M reports nothing for C and D, so a segment is confirmed only when the same characters come twice. The same group read twice in a row counts once |
+| Station | a PI heard twice in a row that differs from the one shown starts the name and text over |
+| Start over | a new frequency (a tune, each step of a seek), the receiver off |
+| Characters | 0x20-0x7E as ASCII; anything else (control codes, the RDS table's accented letters) becomes a space |
+| Timing | one group a status poll (25 ms); a station sends about 11.4 a second |
+| Screen | Home with the Ferrite theme: the name in the medium font, the text word-wrapped under it, in the activity area under the channel card. Not while PTT's refusal has that area. The other themes show nothing more |
+| Host side | `radio_get_rds()` (a copy under the view lock), `ui_svc_rds()`; the debug link's `rds` section ([debuglink.md](debuglink.md)) |
+
 ## 5. Build switches
 
 | Switch | Default | Covers |
 |---|---|---|
 | `CONFIG_AM_RX` | on with FM; off where the receiver has no AM | `radio_am.c` in the radio core, the 8.33 kHz VFO step; needs FM |
 | `CONFIG_BCAST_FM` | on; off where there is no broadcast receiver | `radio_bcast.c` in the radio core, the board's tuner glue, the step setting |
+| `CONFIG_BCAST_RDS` | = `BCAST_FM` | RDS station text (4.6): `rds.c`, the receiver's RDS decoder on, Home's name and text; needs `BCAST_FM` |
 
 The board must also set the capability bits; without them the code does nothing at run time. Per-board defaults:
 [feature-matrix.md](../feature-matrix.md).
@@ -172,7 +193,9 @@ The board must also set the capability bits; without them the code does nothing 
 
 | Test | Covers |
 |---|---|
-| `tests/host/radioListenBandsTest.c` | AM and broadcast channels and VFO, TX refusal, squelch, the steps, a dead receiver |
+| `tests/host/radioListenBandsTest.c` | AM and broadcast channels and VFO, TX refusal, squelch, the steps, a dead receiver, RDS groups into the name and a new frequency starting it over |
+| `tests/host/rdsTest.c` | the RDS decoder (4.6): name, radio text 2A and 2B, confirmation by repetition, errors, a new message, a new station, characters |
+| `tests/host/rda5807mTest.c` | the driver against a register model, including RDS_EN, RDSR, the error levels and E blocks |
 | `tests/host/fd6818Test.c` | the AF output word for AM and back to FM |
-| `tests/host/uiFlowTest.c` | the FM broadcast step row on a radio with the receiver; AM in dual watch (a VFO and a channel pane, the signal line) |
+| `tests/host/uiFlowTest.c` | the FM broadcast step row on a radio with the receiver; AM in dual watch (a VFO and a channel pane, the signal line); RDS name and text on Ferrite Home |
 | `tests/hil/test_listen_bands.py` | the VFO at 118.0 MHz gives `am=1`; at 100.1 MHz `bcast=1` and `bcast_fault=0`. Nothing keys |

@@ -10,6 +10,8 @@
 //   long:<key>          a long press (counted)
 //   ptt / ptt:<ms>      PTT pressed for 1 s / ms (counted); pttdown ... pttup holds it
 //   mic:<n>             while transmitting, the mic meter reads n (0..100 in tens; the Ferrite theme shows it)
+//   rds:<khz>,<name>,<text>  a broadcast station plays on khz with that RDS name and radio text ('_' a space, either
+//                       may be empty; the Ferrite theme shows them)
 //   mondown ... monup   the monitor key held (FM: the squelch held open)
 //   datatx / dataend    DMR data goes out without PTT (ARS, SMS, IP): the view says TX; it ends
 //   aprstx / aprsend    an APRS RF beacon keys the transmitter / returns to the selected channel
@@ -2128,6 +2130,17 @@ static bool sim_same(const ui_dual_ref_t *a, const ui_dual_ref_t *b)
 {
 	return a->vfo == b->vfo && a->pos == b->pos && (a->vfo || a->zone == b->zone);
 }
+#if CONFIG_BCAST_RDS
+// RDS station text (Tyler Kramer, 2026): what the rds: token set, until the next reset
+static rds_text_t sim_rds;
+
+bool ui_svc_rds(rds_text_t *out)
+{
+	*out = sim_rds;
+	return view.bcast && (sim_rds.ps[0] != '\0' || sim_rds.rt[0] != '\0');
+}
+#endif
+
 bool ui_svc_dual_get(ui_dual_ref_t ref[2], uint8_t *sel)
 {
 	if (view.scan != 3)
@@ -2778,6 +2791,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	view.volume = -1;	// no level passed on yet (power-up)
 	view.volume_src = RVOL_KNOB;
 	bcast_rx = false;
+#if CONFIG_BCAST_RDS
+	memset(&sim_rds, 0, sizeof sim_rds);
+#endif
 	p25_radio = false;
 	nxdn_radio = false;
 #if CONFIG_NXDN
@@ -3916,6 +3932,38 @@ static bool run_token(char *t, char *err, size_t len)
 		bcast_rx = true;
 		return true;
 	}
+#if CONFIG_BCAST_RDS
+	if (strcmp(t, "rds") == 0 && arg != NULL) {	// a broadcast station with RDS text plays (Tyler Kramer, 2026)
+		char *p;
+		unsigned khz = (unsigned)strtoul(arg, &p, 10);
+		if (khz == 0 || *p != ',') {
+			snprintf(err, len, "bad rds");
+			return false;
+		}
+		memset(&sim_rds, 0, sizeof sim_rds);
+		sim_rds.pi = 0xC201;
+		size_t n = strcspn(++p, ",");
+		memcpy(sim_rds.ps, p, n < RDS_PS_LEN ? n : RDS_PS_LEN);
+		if (p[n] == ',')
+			strncpy(sim_rds.rt, p + n + 1, RDS_RT_LEN);
+		for (p = sim_rds.ps; *p; p++)
+			if (*p == '_')
+				*p = ' ';
+		for (p = sim_rds.rt; *p; p++)
+			if (*p == '_')
+				*p = ' ';
+		bcast_rx = true;
+		view.bcast = true;
+		view.bcast_khz = khz;
+		view.ch.mode = RADIO_MODE_FM;
+		view.ch.rx_hz = view.ch.tx_hz = khz * 1000u;
+		view.state = RS_RX;
+		view.rssi_dbm = -52;
+		changed();
+		advance(TICK_MS);
+		return true;
+	}
+#endif
 	if (strcmp(t, "p25") == 0) {		// this radio runs P25
 		p25_radio = true;
 		return true;

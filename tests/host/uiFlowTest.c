@@ -1606,6 +1606,19 @@ static const flow_t flows_scope[] = {
 };
 #endif
 
+#if CONFIG_BCAST_RDS
+// RDS station text (Tyler Kramer, 2026): a broadcast station's name and radio text on Home with the Ferrite theme, in
+// the activity area under the card; the other themes leave Home as it was
+static const flow_t flows_rds[] = {
+	{ "R RDS name and text on Home", "theme:ferrite", "rds:101100,CBC_R1,Now_playing_Bobcaygeon",
+	  "screen=home shows=CBC_R1 shows=Now_playing", 0, false },
+	{ "R RDS text alone", "theme:ferrite", "rds:101100,,Traffic_on_the_401", "screen=home shows=Traffic_on_the_401",
+	  0, false },
+	{ "R no RDS outside the Ferrite theme", "", "rds:101100,CBC_R1,Now_playing", "screen=home hides=CBC_R1", 0,
+	  false },
+};
+#endif
+
 static void run_flow(const flow_t *f, const sim_geom_t *g, sim_map_t map, const char *mapname)
 {
 	char err[300];
@@ -2480,6 +2493,10 @@ int main(void)
 #if CONFIG_BAND_SCOPE
 	for (size_t i = 0; i < sizeof flows_scope / sizeof flows_scope[0]; i++)	// M: a keypad with Left / Right
 		run_flow(&flows_scope[i], sim_geom_find("240x320i10x5"), SIM_MAP_M, "M 240x320");
+#endif
+#if CONFIG_BCAST_RDS
+	for (size_t i = 0; i < sizeof flows_rds / sizeof flows_rds[0]; i++)
+		run_flow(&flows_rds[i], sim_geom_find("240x320i10x5"), SIM_MAP_M, "M 240x320");
 #endif
 	printf("# %d flows run\n", flows_run);
 	about_checks();

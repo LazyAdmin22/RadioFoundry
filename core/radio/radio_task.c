@@ -99,6 +99,9 @@ static bool shared_dual_on;
 #if CONFIG_BAND_SCOPE
 static radio_scope_view_t shared_scope;	// the band scope (radio_get_scope), under view_lock
 #endif
+#if CONFIG_BCAST_RDS
+static rds_text_t shared_rds;		// RDS station text (radio_get_rds), under view_lock
+#endif
 static volatile uint32_t shared_serial;
 static volatile bool power_off_busy;	// radio_req_power_off until the radio core is done
 static volatile bool power_off_wanted;	// published view.power_off
@@ -185,6 +188,9 @@ static void publish(void)
 #endif
 #if CONFIG_BAND_SCOPE
 	shared_scope = sm.scope;
+#endif
+#if CONFIG_BCAST_RDS
+	shared_rds = sm.rds.shown;
 #endif
 #if CONFIG_SCAN
 	shared_dual_on = sm.scan.kind == SCAN_DUAL;
@@ -896,6 +902,20 @@ bool radio_get_scope(radio_scope_view_t *out)
 	*out = shared_scope;
 	xSemaphoreGive(view_lock);
 	return scope_on(&out->scope);
+}
+#endif
+#if CONFIG_BCAST_RDS
+// RDS station text (Tyler Kramer, 2026)
+bool radio_get_rds(rds_text_t *out)
+{
+	if (view_lock == NULL) {
+		memset(out, 0, sizeof(*out));
+		return false;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	*out = shared_rds;
+	xSemaphoreGive(view_lock);
+	return out->pi != 0 || out->ps[0] != '\0' || out->rt[0] != '\0';
 }
 #endif
 void radio_req_beep(uint8_t b) { post(RREQ_BEEP, b, 0); }

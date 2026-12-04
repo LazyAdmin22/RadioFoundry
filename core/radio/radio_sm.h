@@ -353,6 +353,10 @@ typedef struct {
 	int8_t bcast_audio_out;		// last board.bcast audio / volume sent, -1 = not yet
 	int8_t bcast_volume_out;
 #endif
+#if CONFIG_BCAST_RDS
+	rds_t rds;			// RDS station text (Tyler Kramer, 2026): radio_get_rds's copy is of rds.shown
+	uint32_t rds_khz;		// the frequency it was heard on, 0 = none
+#endif
 	int8_t green_out;
 	int8_t red_out;
 	// The LEDs' timed signals (outputs()): led_now is the time of the entry point that runs last (poll, tick,

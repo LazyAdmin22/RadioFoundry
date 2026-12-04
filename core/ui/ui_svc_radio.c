@@ -311,6 +311,13 @@ uint8_t ui_svc_receivers(void)
 	return board.rx2 != NULL ? 2 : 1;
 }
 
+#if CONFIG_BCAST_RDS
+bool ui_svc_rds(rds_text_t *out)
+{
+	return radio_get_rds(out);
+}
+#endif
+
 // Each pane's own receiver: the main one on the selected pane, the second on the other. False while the second
 // receiver doesn't have its channel (down, or not yet): the screens then show the main receiver alone
 bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out)

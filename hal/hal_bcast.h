@@ -23,6 +23,14 @@ typedef struct {
 	uint8_t rssi;		// signal strength in the chip's units (RDA5807M: 0..127, about dBuV)
 } bcast_status_t;
 
+// One RDS group (docs/spec/airband-and-broadcast.md 4.6): blocks A-D as the receiver decoded them, and its error levels
+// for blocks A and B, 0 none, 1 corrected (1-2 bits), 2 corrected (3-5 bits), 3 uncorrectable. Receivers that report
+// no levels for C and D leave the core to check those by repetition
+typedef struct {
+	uint16_t blk[4];
+	uint8_t err_a, err_b;
+} bcast_rds_t;
+
 typedef struct {
 	uint32_t lo_khz, hi_khz;	// the range the receiver tunes on this radio
 	uint16_t grid_khz;		// frequencies are multiples of this (50 kHz: every broadcast grid)
@@ -39,6 +47,8 @@ typedef struct {
 	// Broadcast audio to the speaker (true) or muted (false). The core keeps hal_radio's audio() off while this is on;
 	// a board whose two paths share a switch may still let the channel win
 	void (*audio)(bool on);
+	// Optional (NULL: no RDS): the next RDS group the receiver decoded since the last status(). False: none new
+	bool (*rds)(bcast_rds_t *g);
 } hal_bcast_t;
 
 #endif

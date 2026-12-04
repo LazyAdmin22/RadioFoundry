@@ -62,6 +62,9 @@ bool rda5807m_power(rda5807m_t *dev, bool on, uint32_t khz)
 	if (dev->cfg.rclk_direct) {
 		r02 |= RDA5807M_RCLK_DIRECT;
 	}
+	if (dev->cfg.rds) {
+		r02 |= RDA5807M_RDS_EN;
+	}
 	bool ok = wr(dev, RDA5807M_REG_CTRL, (uint16_t)(r02 | RDA5807M_SOFT_RESET));
 	if (dev->bus->delay_ms != NULL) {
 		dev->bus->delay_ms(RESET_MS);
@@ -146,11 +149,27 @@ bool rda5807m_status(rda5807m_t *dev, rda5807m_status_t *st)
 	st->stereo = (a & RDA5807M_ST) != 0;
 	st->station = (b & RDA5807M_FM_TRUE) != 0;
 	st->rssi = (uint8_t)(b >> RDA5807M_RSSI_SHIFT);
+	st->rds_ready = dev->cfg.rds && (a & RDA5807M_RDSR) != 0 && (b & RDA5807M_ABCD_E) == 0;
+	st->bler_a = (uint8_t)((b >> RDA5807M_BLERA_SHIFT) & 3u);
+	st->bler_b = (uint8_t)((b >> RDA5807M_BLERB_SHIFT) & 3u);
 	if (st->done && (dev->r02 & RDA5807M_SEEK)) {
 		// The chip cleared SEEK; the shadow follows, and keeps the channel it stopped on
 		dev->r02 &= (uint16_t)~RDA5807M_SEEK;
 		dev->r03 = (uint16_t)((dev->r03 & ~(RDA5807M_READCHAN_MASK << RDA5807M_CHAN_SHIFT)) |
 			((a & RDA5807M_READCHAN_MASK) << RDA5807M_CHAN_SHIFT));
+	}
+	return true;
+}
+
+bool rda5807m_rds(rda5807m_t *dev, uint16_t blk[4])
+{
+	if (!dev->on) {
+		return false;
+	}
+	for (uint8_t i = 0; i < 4; i++) {
+		if (!dev->bus->read(dev->bus->ctx, (uint8_t)(RDA5807M_REG_RDSA + i), &blk[i])) {
+			return false;
+		}
 	}
 	return true;
 }

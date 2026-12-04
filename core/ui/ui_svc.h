@@ -161,6 +161,10 @@ typedef struct {
 bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out);
 // VFO `index`'s settings (0 or 1) while something else is on view (a dual watch pane). False: not known
 bool ui_svc_vfo_get(uint8_t index, channel_t *out);
+#if CONFIG_BCAST_RDS
+// RDS station text on the broadcast frequency playing (radio_get_rds; Tyler Kramer, 2026). False: nothing heard
+bool ui_svc_rds(rds_text_t *out);
+#endif
 
 // --- DMR repeater roaming (the radio core, docs/spec/dmr-roaming.md). Its state is radio_view_t.roam ---
 bool ui_svc_roam(uint8_t cmd);			// radio_roam_cmd_t: zone on / off, roam now, lock / unlock

@@ -10,6 +10,8 @@ static const rda5807m_hal_cfg_t *wiring;
 static rda5807m_t dev;
 static uint32_t last_khz;
 static bool tune_pending;	// the tune that came with the power-up may still be running
+static bool rds_ready;		// the last status() saw a new RDS group (hal_rds reads it)
+static uint8_t rds_bler_a, rds_bler_b;
 
 // The chip's random-access mode: a write is register, high byte, low byte; a read sends the register and then reads two
 static bool reg_write(void *ctx, uint8_t reg, uint16_t val)
@@ -118,9 +120,27 @@ static bool hal_status(bcast_status_t *st)
 	st->stereo = s.stereo;
 	st->station = s.station;
 	st->rssi = s.rssi;
+	rds_ready = s.rds_ready;
+	rds_bler_a = s.bler_a;
+	rds_bler_b = s.bler_b;
 	if (s.done) {
 		last_khz = s.khz;	// a seek ends on a new frequency; power-up comes back to it
 	}
+	return true;
+}
+
+// The group status() saw: its blocks now, its error levels from that status read
+static bool hal_rds(bcast_rds_t *g)
+{
+	if (!rds_ready || !dev.on) {
+		return false;
+	}
+	rds_ready = false;
+	if (!rda5807m_rds(&dev, g->blk)) {
+		return false;
+	}
+	g->err_a = rds_bler_a;
+	g->err_b = rds_bler_b;
 	return true;
 }
 
@@ -145,4 +165,5 @@ const hal_bcast_t rda5807m_hal = {
 	.volume = hal_volume,
 	.status = hal_status,
 	.audio = hal_audio,
+	.rds = hal_rds,
 };

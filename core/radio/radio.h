@@ -44,6 +44,9 @@ typedef struct {
 #if CONFIG_BAND_SCOPE
 #include "radio/scope.h"
 #endif
+#if CONFIG_BCAST_RDS
+#include "radio/rds.h"
+#endif
 
 typedef enum {
 	RS_IDLE,	// receiving, squelch closed
@@ -772,6 +775,11 @@ typedef struct {
 } radio_scope_view_t;
 // A consistent copy; false while the scope is off (out->why then says why the last start was refused)
 bool radio_get_scope(radio_scope_view_t *out);
+#endif
+#if CONFIG_BCAST_RDS
+// RDS station text on the broadcast frequency playing (docs/spec/airband-and-broadcast.md 4.6; Tyler Kramer, 2026): a
+// consistent copy; false while nothing has been heard (no station code, no name, no text)
+bool radio_get_rds(rds_text_t *out);
 #endif
 // DMR repeater roaming (CONFIG_DMR_ROAMING; no-op otherwise; docs/spec/dmr-roaming.md 6.1): the current zone's
 // roaming flag (stored), roam now (a search at once, clears a lock), lock to the current site (RAM only)

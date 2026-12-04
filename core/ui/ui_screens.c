@@ -2719,6 +2719,35 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 	gfx_text(f, 0, y, fit, v->state == RS_TX ? ui_col.tx : v->state == RS_RX ? ui_col.rx : ui_col.fg);
 }
 
+#if CONFIG_BCAST_RDS
+// A broadcast station's RDS name and radio text in the activity area (airband-and-broadcast.md 4.6; Tyler Kramer,
+// 2026): the name in the medium font, the text word-wrapped under it in the lines that fit. False: nothing to show (no
+// text heard, not on a broadcast frequency, or PTT's refusal has the area). Not inlined: its lines stay off the stack
+// of draw_activity's deeper path
+static __attribute__((noinline)) bool ferrite_rds(const radio_view_t *v)
+{
+	rds_text_t r;
+	if (!v->bcast || v->bcast_fault || v->state == RS_TX_DENIED || !ui_svc_rds(&r) ||
+	    (r.ps[0] == '\0' && r.rt[0] == '\0'))
+		return false;
+	const ui_layout_t *L = &ui_layout;
+	const font_t *sm = L->small;
+	int y = L->activity_y, end = L->activity_y + L->activity_h;
+	if (r.ps[0] != '\0' && y + L->medium->h <= end) {
+		gfx_text(L->medium, 0, y, r.ps, ui_col.rx);
+		y += L->medium->h + 2;
+	}
+	int room = (end - y) / sm->h;
+	if (r.rt[0] != '\0' && room > 0) {
+		char lines[3][64];
+		int n = wrap_lines(sm, r.rt, gfx_width(), room < 3 ? room : 3, lines, false);
+		for (int i = 0; i < n; i++, y += sm->h)
+			gfx_text(sm, 0, y, lines[i], ui_col.fg);
+	}
+	return true;
+}
+#endif
+
 // Home on the Ferrite layout (Tyler Kramer, 2026): the channel in a card (zone, number and name, what PTT talks to,
 // the frequency, chips, the meter with dBm), the activity under it. The usual pieces draw inside the card's view, in
 // the usual rows moved apart for it, so every mode and state reads as on the plain layout
@@ -2789,7 +2818,10 @@ static void draw_home_ferrite(const radio_view_t *v, const ui_state_t *s)
 	L->activity_y = bottom + 6;
 	L->activity_h = L->hint_y - L->activity_y;
 	view = gfx_view_push(4, 0, w - 8, gfx_height());
-	draw_activity(v, s);
+#if CONFIG_BCAST_RDS
+	if (!ferrite_rds(v))
+#endif
+		draw_activity(v, s);
 	gfx_view_pop(view);
 	ui_layout = saved;
 }
