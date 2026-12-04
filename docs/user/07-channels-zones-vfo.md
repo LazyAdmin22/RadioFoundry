@@ -466,7 +466,7 @@ Either way you can type any frequency, 90.2 for example. In the air band **Auto*
 With the Ferrite theme, Home shows a station's RDS name and radio text (the song or show, if the station sends it)
 under the channel card. They appear a few seconds after you tune in, once the radio has received each part twice, and
 clear when you tune elsewhere. A weak station may show its name only, or nothing. Some stations scroll the song a word
-at a time through their name: after a few words the radio shows the station's full text in the name's place instead.
+at a time through their name: after a few words the radio shows the station's full text in the name's place instead, and nothing until that text has come.
 
 ## Channels the radio can't use
 

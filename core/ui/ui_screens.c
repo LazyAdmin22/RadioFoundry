@@ -2734,9 +2734,11 @@ static __attribute__((noinline)) bool ferrite_rds(const radio_view_t *v)
 	const font_t *sm = L->small;
 	int y = L->activity_y, end = L->activity_y + L->activity_h;
 	char lines[4][64];
-	if (r.ps_scrolls && r.rt[0] != '\0') {
+	if (r.ps_scrolls) {
 		// A ticker station scrolls the song a word at a time through its name: its text, steady, in the name's
-		// place and font instead
+		// place and font instead; until the text has come, nothing rather than words flickering by
+		if (r.rt[0] == '\0')
+			return true;
 		const font_t *f = L->medium;
 		int room = (end - y) / f->h;
 		int n = wrap_lines(f, r.rt, gfx_width(), room < 4 ? room : 4, lines, false);

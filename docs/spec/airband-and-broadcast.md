@@ -176,7 +176,7 @@ broadcast plays, so the two never ask for the speaker at once (hal_bcast.h `audi
 | Start over | a new frequency (a tune, each step of a seek), the receiver off |
 | Characters | 0x20-0x7E as ASCII; anything else (control codes, the RDS table's accented letters) becomes a space |
 | Timing | one group a status poll (25 ms); a station sends about 11.4 a second |
-| Screen | Home with the Ferrite theme: the name in the medium font, the text word-wrapped under it, in the activity area under the channel card. On a ticker with a radio text, the text alone in the name's place and font, up to four lines, instead of the scrolling words. Not while PTT's refusal has that area. The other themes show nothing more |
+| Screen | Home with the Ferrite theme: the name in the medium font, the text word-wrapped under it, in the activity area under the channel card. On a ticker, the radio text alone in the name's place and font, up to four lines, instead of the scrolling words; nothing until the text has come. Not while PTT's refusal has that area. The other themes show nothing more |
 | Host side | `radio_get_rds()` (a copy under the view lock), `ui_svc_rds()`; the debug link's `rds` section ([debuglink.md](debuglink.md)) |
 
 ## 5. Build switches
