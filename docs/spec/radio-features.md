@@ -197,7 +197,8 @@ only). Added by Tyler Kramer, 2026.
 Requests and views: `radio_req_scope(span)` starts it or changes the span (a new sweep from the first point);
 `radio_req_scope(RADIO_SCOPE_STOP)` ends it, the receiver back on the channel. `radio_get_scope()` copies the engine
 (phase, span, center, step, the levels so far). The view's `scope_phase` and `scope_sweep_ms` are the debug link's
-`scope.phase` and `scope.sweep_ms` (features section).
+`scope.phase` and `scope.sweep_ms`, in a section of their own (`scope`, [debuglink.md](debuglink.md)): `features`
+is near a reply's size.
 
 The screen: bars from -130 dBm (empty) to -50 dBm (full), bright where 10 dB or more over the sweep's quietest point,
 a dashed line over the channel, a cursor (Left / Right, the knob) with its frequency and level. OK opens the VFO on

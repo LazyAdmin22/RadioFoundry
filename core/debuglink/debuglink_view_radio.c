@@ -187,11 +187,6 @@ void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 	// VOX would run it in, and reads 0 on its first call
 	bool listen = mic && v->ch.mode == RADIO_MODE_FM && !v->hotspot;
 	dl_text(t, "vox_on=%u\nvox.mic=%u\nvox.level=%u\n", v->vox_on, mic, listen ? board.power->mic_level() : 0u);
-#if CONFIG_BAND_SCOPE
-	// The band scope (radio-features.md 2.3; Tyler Kramer, 2026): scope_phase_t (0 off, 1 sweeping, 2 between sweeps,
-	// 3 held by the channel), the last whole sweep's time
-	dl_text(t, "scope.phase=%u\nscope.sweep_ms=%u\n", v->scope_phase, v->scope_sweep_ms);
-#endif
 	// whether battery save can switch the receiver off on this radio (a radio driver without rx_sleep never sleeps)
 	dl_text(t, "rx_save.hw=%u\n", board.radio != NULL && board.radio->rx_sleep != NULL);
 	// a radio that measures its DC input has supply_mv in place of the battery's percentage and
@@ -241,6 +236,17 @@ void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 	} else {
 		dl_text(t, "set.reply_s=codeplug\n");
 	}
+}
+
+// The band scope (radio-features.md 2.3; Tyler Kramer, 2026): its own section, as features is near a reply's size
+void debuglink_view_scope(const radio_view_t *v, dl_text_t *t)
+{
+#if CONFIG_BAND_SCOPE
+	dl_text(t, "scope.built=1\nscope.phase=%u\nscope.sweep_ms=%u\n", v->scope_phase, v->scope_sweep_ms);
+#else
+	(void)v;
+	dl_text(t, "scope.built=0\n");
+#endif
 }
 
 void debuglink_view_keys(dl_text_t *t)

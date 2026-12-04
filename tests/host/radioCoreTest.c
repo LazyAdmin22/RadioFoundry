@@ -1215,6 +1215,14 @@ static void test_band_scope(void)
 	poll_for(RADIO_POLL_MS);	// the first quiet poll starts a sweep
 	CHECK(scope_sweeping(&sm.scope.scope) && sm.view.scope_phase == SCOPE_SWEEP);
 	CHECK(hw.rx_hz == ch - 20u * 12500u && hw.rx_tone.type == TONE_NONE);
+	{
+		// The debug link's scope section while it sweeps
+		static char buf[DL_REPLY_MAX - 6 - 16];
+		dl_text_t t;
+		dl_text_init(&t, buf, sizeof buf);
+		debuglink_view_scope(&sm.view, &t);
+		CHECK(!t.full && strstr(buf, "scope.built=1\nscope.phase=1\nscope.sweep_ms=0\n") != NULL);
+	}
 	poll_for(SCOPE_POINTS * RADIO_POLL_MS);
 	CHECK(sm.scope.scope.sweeps == 1 && sm.scope.scope.phase == SCOPE_LOOK && sm.view.scope_phase == SCOPE_LOOK);
 	CHECK(hw.rx_hz == ch && hw.rx_calls - calls >= SCOPE_POINTS + 1);	// every point, then the channel

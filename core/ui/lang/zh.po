@@ -3582,7 +3582,7 @@ msgstr "收到的区域/信道"
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_BAND_SCOPE"
 msgid "Band scope"
-msgstr "频谱"
+msgstr "频段信号"
 
 #: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
@@ -4777,7 +4777,7 @@ msgstr "跟踪已停止"
 #: core/ui/ui_scope.c
 msgctxt "SCOPE_TITLE"
 msgid "Band scope"
-msgstr "频谱"
+msgstr "频段信号"
 
 #: core/ui/ui_scope.c
 msgctxt "SCOPE_LABEL_SPAN"
@@ -4792,7 +4792,7 @@ msgstr "上下"
 #: core/ui/ui_scope.c
 msgctxt "SCOPE_WHY_NOT_FM"
 msgid "Band scope works on FM"
-msgstr "频谱仅用于FM"
+msgstr "仅限FM信道"
 
 #: core/ui/ui_scope.c
 msgctxt "SCOPE_WHY_SCAN"
