@@ -73,3 +73,44 @@ jobs:
             build/dm32/*.map
             build-dm32.log
           if-no-files-found: warn
+
+  rfoundry-windows:
+    # rfoundry.exe for flashing it from Windows, made the way .github/workflows/release.yml makes it (the project has
+    # no published release to download it from yet). Tyler Kramer, 2026
+    name: rfoundry for Windows
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYINSTALLER_VERSION: "6.11.1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "pyinstaller==${PYINSTALLER_VERSION}" ./tools/rfoundry
+      - name: Test
+        run: python -W ignore -m unittest discover -s tools/rfoundry/tests -v
+      - name: Build the executable
+        run: |
+          set -eu
+          pyinstaller --onefile --clean --name rfoundry --paths tools/rfoundry --paths tools --paths stub \
+            --hidden-import serial_loader --hidden-import hrc7000_codec --hidden-import stubtool \
+            --collect-binaries libusb_package --collect-data certifi --hidden-import usb.backend.libusb1 \
+            --add-data "tools/rfoundry/rfoundry/codec_maps:rfoundry/codec_maps" \
+            --add-data "tools/rfoundry/rfoundry/registry.json:rfoundry" \
+            tools/rfoundry/rfoundry/__main__.py
+          ./dist/rfoundry.exe --version
+          ./dist/rfoundry.exe --help > /dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rfoundry-windows
+          path: dist/rfoundry.exe
+          if-no-files-found: error
