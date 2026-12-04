@@ -40,6 +40,50 @@ jobs:
       # image is made (Tyler Kramer, 2026)
       - name: Host tests
         run: make -C tests/host -j4
+      # The layout check (Tyler Kramer, 2026): the screen gallery rendered from upstream main (what docs/ux/screens
+      # holds) and from this commit, on this runner, compared screen by screen (tools/ui_gallery_compare.py). A screen
+      # that changed or went missing fails the run; new screens (the Ferrite theme's) are listed. The changed and new
+      # screens and the band scope's are the run's "screens" artifact
+      - name: Install Pillow
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends python3-pil
+      - name: Screen gallery and layout check
+        env:
+          UI_GALLERY_COLORS: "red yellow light_blue"
+        run: |
+          set -eu
+          base=$(git merge-base HEAD origin/main)
+          git worktree add -q build/base "$base"
+          mkdir -p build/ui/scope
+          make -s -C tests/host uiSim
+          tests/host/uiSim --gallery build/ui/after > /dev/null
+          make -s -C build/base/tests/host uiSim
+          build/base/tests/host/uiSim --gallery build/ui/before > /dev/null
+          python3 tools/ui_gallery_compare.py build/ui/before build/ui/after build/ui/out \
+            --base-sha "$base" --head-sha "$GITHUB_SHA" --pr 0 --colors "$UI_GALLERY_COLORS"
+          cp build/ui/after/240x320i10x5/band_scope*.png build/ui/scope/ 2>/dev/null || true
+          python3 - <<'EOF' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json, sys
+          m = json.load(open("build/ui/out/manifest.json"))
+          print("### Layout check:", m["counts"])
+          bad = []
+          for s in m["screens"]:
+              print(f"- {s['status']}: {s['geometry']}/{s['screen']}")
+              if s["status"] in ("changed", "removed"):
+                  bad.append(s)
+          if bad:
+              print(f"**{len(bad)} existing screens changed or went missing**")
+              sys.exit(1)
+          EOF
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: |
+            build/ui/out
+            build/ui/scope
+          if-no-files-found: warn
       - name: Build (C-SKY image)
         run: |
           set -eu
