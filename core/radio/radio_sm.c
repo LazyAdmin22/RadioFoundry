@@ -802,9 +802,11 @@ static void outputs(radio_sm_t *sm)
 	// A refused PTT silences the station as it closes an FM channel's open squelch (open above), unless a call goes on
 	// playing through it (deny_rx); Monitor still plays it (#1130)
 	bool bcast_play = bcast && !tx && bcast_listening(sm) && (sm->view.state != RS_TX_DENIED || sm->deny_rx);
-	if (sm->bcast_on && sm->bcast_audio_out != (int8_t)((open || bcast_play) && bcast)) {
-		sm->bcast_audio_out = (int8_t)((open || bcast_play) && bcast);
-		board.bcast->audio((open || bcast_play) && bcast);
+	// The band scope's sweep has the receiver on other frequencies: silent until it is back (Tyler Kramer, 2026)
+	bool bcast_out = (open || bcast_play) && bcast && !SCOPE_AWAY(sm);
+	if (sm->bcast_on && sm->bcast_audio_out != (int8_t)bcast_out) {
+		sm->bcast_audio_out = (int8_t)bcast_out;
+		board.bcast->audio(bcast_out);
 	}
 #endif
 	bool spk = open && !bcast;
@@ -958,8 +960,15 @@ static void bcast_status(radio_sm_t *sm, radio_status_t *st, uint32_t now_ms)
 	bool got = sm->bcast_on && board.bcast->status(&bs);
 	uint8_t rssi = got ? bs.rssi : 0;
 	sm->view.bcast_khz = got ? bs.khz : 0;
+	sm->bcast_tuning = got && bs.tuning;
 #if CONFIG_BCAST_RDS
-	bcast_rds(sm, got ? bs.khz : 0, got && bs.tuning, now_ms);
+	// The band scope's sweep (and the tune back after it) leaves the station only for a moment: its text is kept
+	bool scope_away = false;
+#if CONFIG_BAND_SCOPE
+	scope_away = scope_on(&sm->scope.scope) && (SCOPE_AWAY(sm) || sm->bcast_tuning);
+#endif
+	if (!scope_away)
+		bcast_rds(sm, got ? bs.khz : 0, got && bs.tuning, now_ms);
 #endif
 	st->rssi_dbm = (int16_t)(rssi + RADIO_BCAST_DBUV_DBM);
 	st->noise = radio_bcast_noise(rssi);
@@ -8815,12 +8824,17 @@ static const uint8_t req_flags[RREQ_COUNT] = {
 // --- The band scope (radio/scope.h, docs/spec/radio-features.md 2.3; Tyler Kramer, 2026) ---
 // Each sweep point is tuned straight through board.radio, in FM with the channel's bandwidth and no tone: the channel
 // (sm->view.ch) never changes, and tune() puts the receiver back on it after each sweep. Off the channel, a poll's
-// reading is the scope's: no squelch, no RSSI on the screen
+// reading is the scope's: no squelch, no RSSI on the screen. On a broadcast station the broadcast receiver sweeps
+// instead (scope_begin_bcast): each point is read once it has finished tuning, and the station is silent meanwhile
 
 // Something the scope waits for on the user's channel: a signal, the monitor, a transmission, an APRS job
 static bool scope_busy(const radio_sm_t *sm)
 {
 	bool busy = sm->view.state != RS_IDLE || sm->ptt || sm->view.monitor;
+#if CONFIG_BCAST_FM
+	if (sm->view.bcast && sm->view.state == RS_RX && bcast_listening(sm))
+		busy = sm->ptt || sm->view.monitor;	// a station plays in RX all the time: not a call to wait for
+#endif
 #if CONFIG_APRS_AFSK
 	busy = busy || sm->aprs_phase != APRS_RF_OFF;
 #endif
@@ -8850,9 +8864,22 @@ static void scope_tune(radio_sm_t *sm, uint32_t now_ms)
 {
 	static const subtone_t none = { TONE_NONE, 0 };
 	scope_t *s = &sm->scope.scope;
+#if CONFIG_BCAST_FM
+	if (s->bcast && sm->bcast_audio_out != 0) {
+		sm->bcast_audio_out = 0;	// silent before the first point is tuned, not after (outputs keeps it so)
+		board.bcast->audio(false);
+	}
+#endif
 	while (scope_sweeping(s)) {
 		uint32_t hz = scope_tune_hz(s);
-		if (!radio_listen_band(hz) && board.radio->rx(hz, (radio_bw_t)sm->view.ch.bw, &none)) {
+		bool ok;
+#if CONFIG_BCAST_FM
+		if (s->bcast)
+			ok = sm->bcast_on && board.bcast->tune(radio_bcast_khz(hz));
+		else
+#endif
+			ok = !radio_listen_band(hz) && board.radio->rx(hz, (radio_bw_t)sm->view.ch.bw, &none);
+		if (ok) {
 			scope_tuned(s, now_ms);
 			return;
 		}
@@ -8867,6 +8894,11 @@ static uint8_t scope_why_not(const radio_sm_t *sm)
 {
 	bool fm = sm->view.ch.mode == RADIO_MODE_FM && !sm->view.bcast && !sm->view.am &&
 		  !radio_listen_band(sm->view.ch.rx_hz);
+#if CONFIG_BCAST_FM
+	if (sm->view.bcast && sm->view.bcast_fault)
+		return RSCOPE_WHY_BUSY;		// the broadcast receiver doesn't answer
+	fm = fm || sm->view.bcast;	// the broadcast receiver sweeps there
+#endif
 	if (!fm)
 		return RSCOPE_WHY_NOT_FM;
 	if (scan_on(&sm->scan))
@@ -8903,18 +8935,33 @@ static void scope_start(radio_sm_t *sm, uint8_t span, uint32_t now_ms)
 			hi = board.bands[i].hi_hz;
 		}
 	}
+	bool bcast = false;
+#if CONFIG_BCAST_FM
+	bcast = sm->view.bcast;
+	if (bcast) {
+		lo = board.bcast->lo_khz * 1000u;	// the broadcast receiver's range, not the board's band
+		hi = board.bcast->hi_khz * 1000u;
+	}
+#endif
 	sm->scope.why = scope_why_not(sm);
 	if (sm->scope.why == RSCOPE_WHY_NONE && hi == 0)
 		sm->scope.why = RSCOPE_WHY_NOT_FM;	// no band of the board holds the channel
-	if (sm->scope.why == RSCOPE_WHY_NONE)
+	if (sm->scope.why == RSCOPE_WHY_NONE && bcast)
+		scope_begin_bcast(&sm->scope.scope, hz, span, lo, hi, now_ms);
+	else if (sm->scope.why == RSCOPE_WHY_NONE)
 		scope_begin(&sm->scope.scope, hz, span, lo, hi, now_ms);	// the first quiet poll starts a sweep
 	scope_publish(sm);
 	changed(sm);
 }
 
-// RREQ_SCOPE: a span starts the scope, or starts it over with the new span (other points); STOP ends it
+// RREQ_SCOPE: a span starts the scope, or starts it over with the new span (other points); STOP ends it; AGAIN sweeps
+// at once
 static void scope_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
+	if (req->arg == RADIO_SCOPE_AGAIN) {
+		scope_again(&sm->scope.scope, now_ms);
+		return;
+	}
 	scope_stop(sm, now_ms);
 	if (req->arg >= 0)
 		scope_start(sm, (uint8_t)(req->arg >= SCOPE_SPANS ? SCOPE_SPANS - 1 : req->arg), now_ms);
@@ -8962,7 +9009,14 @@ static bool scope_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now
 		return false;
 	bool away = scope_sweeping(s);
 	if (away) {
-		scope_act_t a = scope_poll(s, now_ms, st->rssi_dbm);
+		scope_act_t a;
+#if CONFIG_BCAST_FM
+		// The broadcast receiver says when it has tuned: a reading before then is of the frequency before
+		if (s->bcast && sm->bcast_tuning)
+			a = now_ms - s->tuned_ms >= SCOPE_BCAST_TUNE_MS ? scope_skip(s, now_ms) : SCOPE_ACT_NONE;
+		else
+#endif
+			a = scope_poll(s, now_ms, st->rssi_dbm);
 		if (a == SCOPE_ACT_TUNE)
 			scope_tune(sm, now_ms);
 		else if (a == SCOPE_ACT_HOME)

@@ -1605,6 +1605,17 @@ static const flow_t flows_scope[] = {
 	  "screen=home vfo=1 freq=147097500", 3, false },
 	{ "B the waterfall fills as it sweeps", "theme:ferrite down ok 6 up ok", "sweep:20",
 	  "screen=band-scope shows=Sweep", 0, false },
+#if CONFIG_BCAST_RDS
+	// On a broadcast station (101.1, Tyler Kramer, 2026): 200 kHz steps, stations every few points, 5 sweeps now
+	{ "B on a broadcast station", "theme:ferrite rds:101100,CBC_R1,Hits ok 6 up ok", "",
+	  "screen=band-scope shows=4_MHz shows=101.100 shows=5:_sweep_now", 0, false },
+	{ "B broadcast: 6 jumps to the next station", "theme:ferrite rds:101100,CBC_R1,Hits ok 6 up ok", "6 ok",
+	  "screen=home vfo=1 freq=101900000", 2, false },
+	{ "B broadcast: 4 jumps down", "theme:ferrite rds:101100,CBC_R1,Hits ok 6 up ok", "4 ok",
+	  "screen=home vfo=1 freq=99900000", 2, false },
+	{ "B broadcast: 5 sweeps again", "theme:ferrite rds:101100,CBC_R1,Hits ok 6 up ok", "5",
+	  "screen=band-scope sweeps=2", 1, false },
+#endif
 	// The span is kept between visits: what needs 12.5 kHz steps comes before this
 	{ "B Up widens the span", "theme:ferrite down ok 6 up ok", "up", "screen=band-scope shows=500_kHz", 1, false },
 	{ "B a call on the channel holds it", "theme:ferrite down ok 6 up ok", "fmrx",

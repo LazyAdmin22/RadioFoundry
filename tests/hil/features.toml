@@ -220,7 +220,7 @@ spec = "docs/spec/radio-features.md"
 switch = "BAND_SCOPE"
 spec = "docs/spec/radio-features.md"
 planned_tests = ["tests/hil/test_band_scope.py::test_sweep_finds_carrier"]
-manual = "Ferrite theme, an FM channel next to a steady carrier: Tools > Band scope; the brightest bar is on the carrier's frequency, not a step beside it; a call on the channel holds the sweep and plays; the waterfall under the bars fills a row a sweep; 6 / 4 jump the cursor onto the carrier"
+manual = "Ferrite theme, an FM channel next to a steady carrier: Tools > Band scope; the brightest bar is on the carrier's frequency, not a step beside it; a call on the channel holds the sweep and plays; the waterfall under the bars fills a row a sweep; 6 / 4 jump the cursor onto the carrier. On a broadcast station: the station goes quiet for a sweep (note the sweep time), bars on the stations around it, the station's RDS name still there after; 5 sweeps again, OK on another station tunes to it"
 
 # RDS station text (Tyler Kramer, 2026): on a broadcast station that sends RDS, the debug link's rds.ps and rds.rt
 # fill in within seconds and rds.pi stays put; another frequency empties them

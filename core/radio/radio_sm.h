@@ -202,7 +202,7 @@ typedef enum {
 #if CONFIG_RADIO_DETOUR
 	RREQ_DETOUR,		// a detour: arg RADIO_DETOUR_MARK (arg2: backstop ms) or _RETURN
 #endif
-	RREQ_SCOPE,		// the band scope (CONFIG_BAND_SCOPE): arg = span, RADIO_SCOPE_STOP to end it
+	RREQ_SCOPE,		// the band scope (CONFIG_BAND_SCOPE): arg = span, RADIO_SCOPE_STOP to end it, RADIO_SCOPE_AGAIN
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -352,6 +352,7 @@ typedef struct {
 	bool bcast_on;			// the broadcast receiver is powered (radio_bcast.h)
 	int8_t bcast_audio_out;		// last board.bcast audio / volume sent, -1 = not yet
 	int8_t bcast_volume_out;
+	bool bcast_tuning;		// the last status poll found it still tuning (the band scope waits for it)
 #endif
 #if CONFIG_BCAST_RDS
 	rds_t rds;			// RDS station text (Tyler Kramer, 2026): radio_get_rds's copy is of rds.shown

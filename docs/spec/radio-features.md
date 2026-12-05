@@ -190,7 +190,7 @@ only). Added by Tyler Kramer, 2026.
 | A call on the channel | The squelch opens in the look: the scope holds (`SCOPE_HELD`) and the call plays. The next sweep starts `SCOPE_RESUME_MS` (2 s) after the channel is quiet |
 | PTT, the monitor, any other request of the user | In a sweep, the receiver comes back to the channel first, then the request acts there; the scope holds as for a call |
 | A change of channel, mode, VFO, a scan, dual watch, hotspot, satellite tracking, Tier III, power off | End the scope |
-| Refused (`radio_scope_view_t.why`) | Not FM (DMR, P25, NXDN, AM, broadcast): `RSCOPE_WHY_NOT_FM`. A scan or dual watch on: `RSCOPE_WHY_SCAN`. Transmitting, a hotspot, satellite tracking: `RSCOPE_WHY_BUSY` |
+| Refused (`radio_scope_view_t.why`) | Not FM (DMR, P25, NXDN, AM): `RSCOPE_WHY_NOT_FM`. A scan or dual watch on: `RSCOPE_WHY_SCAN`. Transmitting, a hotspot, satellite tracking, a broadcast receiver that doesn't answer: `RSCOPE_WHY_BUSY` |
 | While it runs | No battery save, no APRS transmission in a sweep, a codeplug reload or a reference trim retune waits for the sweep's end |
 | Off the channel | The poll's reading is the scope's: no squelch, the view's `rssi_dbm` keeps the channel's |
 
@@ -208,6 +208,21 @@ OK opens the VFO on the cursor's frequency (`radio_req_vfo_set`); leaving the sc
 |---|---|
 | Waterfall | The lower 45 percent of the card: the last 16 whole sweeps (`SCOPE_HIST`, `scope_hist_t`), newest on top, one row each. A cell's color is its level over that sweep's quietest point: the card's background under 3 dB, towards green up to 10 dB, green to amber from 10 to 30 dB. A new center or step starts it over, and so does opening the screen. Kept by the screen (656 B of RAM), a row added when a frame finds a sweep ended since the last one |
 | 4 / 6 | The cursor jumps to the next signal left / right (`scope_next_peak`): past the signal it is on, the strongest point of the next run of points 10 dB over the last sweep's quietest (the nearest of equals). None that way: it stays |
+
+On a broadcast station (`view.bcast`; Tyler Kramer, 2026) the broadcast receiver (`hal_bcast_t`) sweeps instead of
+the channel receiver (`scope_begin_bcast`):
+
+| Item | Value |
+|---|---|
+| Steps | 100, 200, 400 or 500 kHz: +-2, 4, 8 or 10 MHz (`scope_bcast_step_hz`). The widest holds the whole 88-108 MHz band |
+| Points left out | Outside the broadcast receiver's range (`lo_khz` .. `hi_khz`) |
+| A point | `tune()` on the receiver's grid point (`radio_bcast_khz`). Its level is the first `status()` that no longer says `tuning`, at least `SCOPE_SETTLE_MS` after the tune: `rssi` + `RADIO_BCAST_DBUV_DBM`. Still tuning after `SCOPE_BCAST_TUNE_MS` (200 ms): no level, the next point |
+| The station | Silent from the first point's tune to the tune back after the last (`outputs()` with `SCOPE_AWAY`). Its RDS decoder isn't fed during the sweep or the tune back, so the name, text and clock stay |
+| Between sweeps | At least `SCOPE_BCAST_EVERY_MS` (30 s) on the station, also after a hold. The first sweep comes at the first poll. `radio_req_scope(RADIO_SCOPE_AGAIN)` (key 5) makes the next quiet poll sweep |
+| A call | A station playing (the state stays RX, 4.3) isn't one; PTT and the monitor still hold the scope |
+| The screen | Bars from -100 dBm to -20 dBm (an empty frequency reads about -80, a station -55 and up). The status line says "Sweeping" while the station is silent, then the sweep's time and "5: sweep now" |
+
+How long the receiver takes to tune is not measured: the status line's sweep time shows it.
 
 The settle time is the open question: how soon after a retune a receiver's level is the new frequency's is not
 measured. A sweep across a steady carrier shows it: with too short a settle the carrier's bar lands one point late.

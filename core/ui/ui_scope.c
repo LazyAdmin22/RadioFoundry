@@ -6,7 +6,8 @@
 // Left / Right (the knob) move a cursor and show its frequency and level, 4 / 6 jump it to the next signal, Up / Down
 // widen or narrow the span, OK opens the VFO on the cursor's frequency. Under the bars a waterfall shows the sweeps
 // before, newest on top. The radio core sweeps while the screen is open (radio_req_scope) and goes
-// back to the channel between sweeps; leaving the screen stops it.
+// back to the channel between sweeps; leaving the screen stops it. On a broadcast station the broadcast receiver
+// sweeps, in wider steps, every half minute or at once on 5, the station silent for each sweep (Tyler Kramer, 2026).
 #include "config.h"
 #if CONFIG_BAND_SCOPE
 #include <string.h>
@@ -17,6 +18,8 @@
 
 #define FLOOR_DBM	(-130)	// the bars' bottom and top
 #define TOP_DBM		(-50)
+#define BCAST_FLOOR_DBM	(-100)	// ... on a broadcast station: an empty frequency reads about -80, a station -55 and up
+#define BCAST_TOP_DBM	(-20)
 #define WF_FAINT_DB	3	// the waterfall: a cell this far over its sweep's floor starts to show ...
 #define WF_HOT_DB	30	// ... green at SCOPE_SIGNAL_DB and on to amber here
 
@@ -46,11 +49,18 @@ static color_t wf_color(int db)
 	return mix(ui_col.rx, ui_col.warn, (db - SCOPE_SIGNAL_DB) * 16 / (WF_HOT_DB - SCOPE_SIGNAL_DB));
 }
 
-static int bar_h(int level, int h)
+static int bar_h(int level, int h, bool bcast)
 {
-	int v = level < FLOOR_DBM ? FLOOR_DBM : level > TOP_DBM ? TOP_DBM : level;
-	int bh = (v - FLOOR_DBM) * h / (TOP_DBM - FLOOR_DBM);
+	int lo = bcast ? BCAST_FLOOR_DBM : FLOOR_DBM, hi = bcast ? BCAST_TOP_DBM : TOP_DBM;
+	int v = level < lo ? lo : level > hi ? hi : level;
+	int bh = (v - lo) * h / (hi - lo);
 	return bh < 1 ? 1 : bh;
+}
+
+// The step for the span on a broadcast station or not
+static uint32_t span_step(bool bcast)
+{
+	return bcast ? scope_bcast_step_hz(span) : scope_step_hz(span);
 }
 
 // Point i's frequency for a center and a step (as scope_hz, without a copy of the engine on the stack)
@@ -86,7 +96,7 @@ static void draw_graph(const scope_t *s, int x, int y, int w, int h)
 	for (int i = 0; s != NULL && i < SCOPE_POINTS; i++) {
 		if (s->level[i] == SCOPE_NO_LEVEL)
 			continue;
-		int bh = bar_h(s->level[i], bh_max);
+		int bh = bar_h(s->level[i], bh_max, s->bcast);
 		color_t c = s->level[i] >= quiet + SCOPE_SIGNAL_DB ? ui_col.rx : ui_col.dim;
 		gfx_fill(x0 + i * pitch, base - bh, pitch - 1, bh, c);
 	}
@@ -126,6 +136,7 @@ static void scope_draw(void)
 	gfx_clear(ui_col.bg);
 	int y = ui_draw_top(v, &ui_st, TR(SCOPE_TITLE, "Band scope"), NULL) + 2;
 	uint32_t center = on ? s->center_hz : v->ch.rx_hz;
+	bool bcast = on ? s->bcast : v->bcast;
 	ui_ferrite_freq(lg, 2, y, center, NULL, ui_col.fg);
 	y += lg->h + 1;
 
@@ -133,7 +144,7 @@ static void scope_draw(void)
 	sb_str(&b, TR(SCOPE_LABEL_SPAN, "Span"));
 	sb_chr(&b, ' ');
 	sb_str(&b, FONT_LATIN1 ? "\xB1" : "+/-");
-	uint32_t half = scope_step_hz(span) * SCOPE_CENTER;
+	uint32_t half = span_step(bcast) * SCOPE_CENTER;
 	if (half >= 1000000u) {
 		sb_u32(&b, half / 1000000u, 1);
 		sb_str(&b, " MHz");
@@ -153,7 +164,7 @@ static void scope_draw(void)
 		draw_graph(on ? s : NULL, 2, y, w - 4, axis_y - 2 - y);	// off: the levels are another start's
 
 	// The axis: the ends and the channel
-	uint32_t step = scope_step_hz(span);
+	uint32_t step = span_step(bcast);
 	sb_init(&b, buf, sizeof buf);
 	sb_khz(&b, point_hz(center, step, 0));
 	gfx_text(sm, 2, axis_y, buf, ui_col.dim);
@@ -184,13 +195,17 @@ static void scope_draw(void)
 		sb_str(&b, sv.why == RSCOPE_WHY_NOT_FM ? TR(SCOPE_WHY_NOT_FM, "Band scope works on FM") :
 			   sv.why == RSCOPE_WHY_SCAN ? TR(SCOPE_WHY_SCAN, "Stop scan or dual watch") :
 			   TR(SCOPE_WHY_BUSY, "Radio busy: try again"));
-	} else if (on && s->phase == SCOPE_HELD && v->state == RS_RX) {
+	} else if (on && s->phase == SCOPE_HELD && v->state == RS_RX && !s->bcast) {	// a station isn't a call
 		c = ui_col.rx;
 		sb_str(&b, TR(SCOPE_STATUS_RECEIVING, "Call on your channel"));
 	} else if (on && s->phase == SCOPE_HELD) {
 		sb_str(&b, TR(SCOPE_STATUS_PAUSED, "Paused"));
 	} else if (!on || s->sweeps == 0) {
 		sb_str(&b, TR(SCOPE_STATUS_STARTING, "Starting"));	// the request on its way, or the first sweep
+		sb_str(&b, GLYPH_ELLIPSIS);
+	} else if (s->bcast && s->phase == SCOPE_SWEEP) {
+		c = ui_col.rx;
+		sb_str(&b, TR(SCOPE_STATUS_SWEEPING, "Sweeping"));	// why the station went quiet
 		sb_str(&b, GLYPH_ELLIPSIS);
 	} else {
 		sb_str(&b, TR(SCOPE_LABEL_SWEEP, "Sweep"));
@@ -199,6 +214,10 @@ static void scope_draw(void)
 		sb_chr(&b, '.');
 		sb_u32(&b, (s->sweep_ms % 1000u) / 100u, 1);
 		sb_str(&b, " s");
+		if (s->bcast) {
+			sb_str(&b, "   ");
+			sb_str(&b, TR(SCOPE_HINT_AGAIN, "5: sweep now"));
+		}
 	}
 	char fit[48];
 	gfx_text_fit(sm, buf, w - 4, fit, sizeof fit);	// a translation can be longer than the line
@@ -227,6 +246,10 @@ static bool scope_key(const input_event_t *ev)
 			}
 			return true;
 		}
+		case ACT_DIGIT_5:
+			if (ev->gesture == GESTURE_PRESS)
+				radio_req_scope(RADIO_SCOPE_AGAIN);	// a broadcast station's next sweep now (Tyler Kramer, 2026)
+			return true;
 		case ACT_NAV_UP:
 		case ACT_NAV_DOWN: {
 			int sp = span + (ev->action == ACT_NAV_UP ? 1 : -1);

@@ -44,6 +44,7 @@ static struct {
 	int power_calls, tune_calls;
 	uint16_t rds[16][4];	// RDS groups the receiver gives, one a poll (rds_n of them, from rds_at)
 	int rds_n, rds_at;
+	int tune_polls, tuning_left;	// status polls each tune says it is still tuning
 } bc;
 
 static bool b_power(bool on)
@@ -62,6 +63,7 @@ static bool b_tune(uint32_t khz)
 {
 	bc.tune_calls++;
 	bc.khz = khz;
+	bc.tuning_left = bc.tune_polls;
 	return bc.on;
 }
 static bool b_seek(bool up) { (void)up; return false; }
@@ -74,6 +76,9 @@ static bool b_status(bcast_status_t *st)
 	memset(st, 0, sizeof(*st));
 	st->khz = bc.khz;
 	st->rssi = bc.sig_khz != 0 && bc.sig_khz == bc.khz ? bc.rssi : 5;
+	st->tuning = bc.tuning_left > 0;
+	if (bc.tuning_left > 0)
+		bc.tuning_left--;
 	return true;
 }
 static void b_audio(bool on) { bc.audio = on; }
@@ -765,6 +770,83 @@ static void test_bcast_clock(void)
 }
 #endif
 
+#if CONFIG_BAND_SCOPE && CONFIG_BCAST_RDS
+// The band scope on a broadcast station (Tyler Kramer, 2026): the broadcast receiver sweeps in 200 kHz steps, silent
+// while it does, each point read once tuned; then the station plays again with its RDS text kept, and the next sweep
+// waits SCOPE_BCAST_EVERY_MS or comes at once on RADIO_SCOPE_AGAIN
+static void test_bcast_scope(void)
+{
+	start();
+	req(RREQ_ZONE_POS, 6);	// WXYZ 101.100
+	bc.sig_khz = 101100;
+	bc.rssi = 65;
+	static const char name[] = "WXYZ FM ";
+	for (int i = 0; i < 8; i++) {
+		int seg = i % 4;
+		bc.rds[i][0] = 0x1234;
+		bc.rds[i][1] = (uint16_t)seg;
+		bc.rds[i][2] = (uint16_t)i;
+		bc.rds[i][3] = (uint16_t)(((uint8_t)name[seg * 2] << 8) | (uint8_t)name[seg * 2 + 1]);
+	}
+	bc.rds_n = 8;
+	bc.rds_at = 0;
+	run(400);
+	CHECK(sm.view.bcast && sm.view.state == RS_RX && bc.audio && strcmp(sm.rds.shown.ps, "WXYZ FM") == 0);
+
+	req(RREQ_SCOPE, 1);
+	CHECK(scope_on(&sm.scope.scope) && sm.scope.why == RSCOPE_WHY_NONE && sm.scope.scope.bcast &&
+	      sm.scope.scope.step_hz == 200000u && sm.scope.scope.lo_hz == 65000000u);
+	run(RADIO_POLL_MS);	// a station playing isn't a call: the first poll sweeps
+	CHECK(scope_sweeping(&sm.scope.scope) && !bc.audio && bc.khz == 101100 - 20 * 200);
+	run(SCOPE_POINTS * RADIO_POLL_MS);
+	CHECK(sm.scope.scope.sweeps == 1 && sm.scope.scope.phase == SCOPE_LOOK);
+	CHECK(bc.khz == 101100 && bc.audio && sm.view.state == RS_RX);
+	CHECK(sm.scope.scope.level[SCOPE_CENTER] == 65 + RADIO_BCAST_DBUV_DBM &&
+	      sm.scope.scope.level[0] == 5 + RADIO_BCAST_DBUV_DBM);
+	CHECK(strcmp(sm.rds.shown.ps, "WXYZ FM") == 0 && sm.rds_khz == 101100);	// the text outlives the sweep
+	// The next sweep waits
+	run(5000);
+	CHECK(sm.scope.scope.sweeps == 1 && sm.scope.scope.phase == SCOPE_LOOK && bc.audio);
+	// ... or comes now
+	req(RREQ_SCOPE, RADIO_SCOPE_AGAIN);
+	run(RADIO_POLL_MS);
+	CHECK(scope_sweeping(&sm.scope.scope) && !bc.audio);
+	run(SCOPE_POINTS * RADIO_POLL_MS);
+	CHECK(sm.scope.scope.sweeps == 2 && bc.audio && bc.khz == 101100);
+
+	// A receiver slow to tune: each point read once it says it has
+	bc.tune_polls = 2;
+	req(RREQ_SCOPE, RADIO_SCOPE_AGAIN);
+	run(SCOPE_POINTS * 3 * RADIO_POLL_MS + 4 * RADIO_POLL_MS);
+	CHECK(sm.scope.scope.sweeps == 3 && sm.scope.scope.sweep_ms >= SCOPE_POINTS * 3 * RADIO_POLL_MS);
+	CHECK(sm.scope.scope.level[SCOPE_CENTER] == 65 + RADIO_BCAST_DBUV_DBM &&
+	      sm.scope.scope.level[1] == 5 + RADIO_BCAST_DBUV_DBM);
+	// ... and one that never says so: each point skipped after SCOPE_BCAST_TUNE_MS, then back on the station
+	bc.tune_polls = 1000;
+	req(RREQ_SCOPE, RADIO_SCOPE_AGAIN);
+	run(SCOPE_POINTS * (SCOPE_BCAST_TUNE_MS + 2 * RADIO_POLL_MS));
+	CHECK(sm.scope.scope.sweeps == 4 && sm.scope.scope.level[SCOPE_CENTER] == SCOPE_NO_LEVEL &&
+	      bc.khz == 101100 && bc.audio);
+	bc.tune_polls = 0;
+	bc.tuning_left = 0;
+
+	// Stopped in a sweep: the station again
+	req(RREQ_SCOPE, RADIO_SCOPE_AGAIN);
+	run(10 * RADIO_POLL_MS);
+	CHECK(scope_sweeping(&sm.scope.scope) && bc.khz != 101100 && !bc.audio);
+	req(RREQ_SCOPE, RADIO_SCOPE_STOP);
+	run(RADIO_POLL_MS);
+	CHECK(!scope_on(&sm.scope.scope) && bc.khz == 101100 && bc.audio);
+
+	// A 2 m channel: the channel receiver sweeps as before
+	req(RREQ_ZONE_POS, 2);
+	run(50);
+	req(RREQ_SCOPE, 1);
+	CHECK(scope_on(&sm.scope.scope) && !sm.scope.scope.bcast && sm.scope.scope.step_hz == 12500u);
+	req(RREQ_SCOPE, RADIO_SCOPE_STOP);
+}
+#endif
+
 int main(void)
 {
 	test_helpers();
@@ -782,6 +864,9 @@ int main(void)
 #endif
 #if CONFIG_RDS_CLOCK
 	test_bcast_clock();
+#endif
+#if CONFIG_BAND_SCOPE && CONFIG_BCAST_RDS
+	test_bcast_scope();
 #endif
 	printf("# radioListenBandsTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;

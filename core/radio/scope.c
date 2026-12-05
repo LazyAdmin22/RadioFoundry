@@ -14,6 +14,12 @@ uint32_t scope_step_hz(uint8_t span)
 	return steps[span < SCOPE_SPANS ? span : SCOPE_SPANS - 1u];
 }
 
+uint32_t scope_bcast_step_hz(uint8_t span)
+{
+	static const uint32_t steps[SCOPE_SPANS] = { 100000u, 200000u, 400000u, 500000u };
+	return steps[span < SCOPE_SPANS ? span : SCOPE_SPANS - 1u];
+}
+
 uint32_t scope_hz(const scope_t *s, uint8_t i)
 {
 	int32_t off = ((int32_t)i - SCOPE_CENTER) * (int32_t)s->step_hz;
@@ -38,6 +44,13 @@ static void look(scope_t *s, uint32_t now_ms)
 {
 	s->phase = SCOPE_LOOK;
 	s->phase_ms = now_ms;
+}
+
+// How long LOOK (held: HELD) stays on the user's channel before a sweep
+static uint32_t wait_ms(const scope_t *s, bool held)
+{
+	uint32_t base = held ? SCOPE_RESUME_MS : SCOPE_LOOK_MS;
+	return s->every_ms > base ? s->every_ms : base;
 }
 
 // The sweep ends at point i or after it: on to the next point in the band, or home with the sweep counted
@@ -65,9 +78,24 @@ void scope_begin(scope_t *s, uint32_t center_hz, uint8_t span, uint32_t lo_hz, u
 	look(s, now_ms - SCOPE_LOOK_MS);
 }
 
+void scope_begin_bcast(scope_t *s, uint32_t center_hz, uint8_t span, uint32_t lo_hz, uint32_t hi_hz, uint32_t now_ms)
+{
+	scope_begin(s, center_hz, span, lo_hz, hi_hz, now_ms);
+	s->bcast = true;
+	s->step_hz = scope_bcast_step_hz(s->span);
+	s->every_ms = SCOPE_BCAST_EVERY_MS;
+	look(s, now_ms - wait_ms(s, false));
+}
+
 void scope_end(scope_t *s)
 {
 	s->phase = SCOPE_OFF;
+}
+
+void scope_again(scope_t *s, uint32_t now_ms)
+{
+	if (s->phase == SCOPE_LOOK || s->phase == SCOPE_HELD)
+		look(s, now_ms - wait_ms(s, false));	// a signal on the channel still holds it (scope_home_poll)
 }
 
 void scope_tuned(scope_t *s, uint32_t now_ms)
@@ -99,7 +127,7 @@ scope_act_t scope_home_poll(scope_t *s, uint32_t now_ms, bool busy)
 		scope_hold(s, now_ms);
 		return SCOPE_ACT_NONE;
 	}
-	uint32_t wait = s->phase == SCOPE_HELD ? SCOPE_RESUME_MS : SCOPE_LOOK_MS;
+	uint32_t wait = wait_ms(s, s->phase == SCOPE_HELD);
 	uint32_t since = s->phase == SCOPE_HELD ? s->heard_ms : s->phase_ms;
 	if (now_ms - since < wait)
 		return SCOPE_ACT_NONE;

@@ -3,7 +3,8 @@
 // Copyright (c) 2026 Tyler Kramer
 // The band scope engine (core/radio/scope.c): the points around the channel, the settle before a reading, a whole sweep
 // and its time, the band's edges, the look on the channel between sweeps, the hold while the channel is busy, a point
-// the receiver can't read, and the level's range. The jump to the next signal and the waterfall's rows.
+// the receiver can't read, and the level's range. The jump to the next signal and the waterfall's rows. A broadcast
+// station's steps and the wait between its sweeps.
 #include <stdio.h>
 #include <string.h>
 #include "radio/scope.h"
@@ -209,6 +210,45 @@ static void test_hist(void)
 	CHECK(scope_hist_push(&h, &s) && h.n == 1);
 }
 
+// A broadcast station's scope (Tyler Kramer, 2026): its steps, the first sweep at once, then SCOPE_BCAST_EVERY_MS
+// between sweeps, a hold no shorter, and scope_again
+static void test_bcast(void)
+{
+	CHECK(scope_bcast_step_hz(0) == 100000u && scope_bcast_step_hz(1) == 200000u &&
+	      scope_bcast_step_hz(2) == 400000u && scope_bcast_step_hz(3) == 500000u && scope_bcast_step_hz(9) == 500000u);
+	now = 1000;	// less than the wait: the first sweep still comes at once
+	scope_begin_bcast(&s, 101100000u, 1, 65000000u, 108000000u, now);
+	CHECK(s.bcast && s.step_hz == 200000u && s.every_ms == SCOPE_BCAST_EVERY_MS);
+	CHECK(scope_hz(&s, 0) == 97100000u && scope_hz(&s, SCOPE_POINTS - 1) == 105100000u);
+	CHECK(scope_home_poll(&s, now, false) == SCOPE_ACT_TUNE);
+	CHECK(sweep(flat) == SCOPE_POINTS && s.sweeps == 1);
+	CHECK(scope_home_poll(&s, now + SCOPE_LOOK_MS, false) == SCOPE_ACT_NONE);
+	CHECK(scope_home_poll(&s, now + SCOPE_BCAST_EVERY_MS - 1, false) == SCOPE_ACT_NONE);
+	CHECK(scope_home_poll(&s, now + SCOPE_BCAST_EVERY_MS, false) == SCOPE_ACT_TUNE);
+	CHECK(sweep(flat) == SCOPE_POINTS && s.sweeps == 2);
+	// Held: no sooner than the wait either
+	scope_hold(&s, now);
+	CHECK(scope_home_poll(&s, now + SCOPE_RESUME_MS, false) == SCOPE_ACT_NONE);
+	CHECK(scope_home_poll(&s, now + SCOPE_BCAST_EVERY_MS, false) == SCOPE_ACT_TUNE);
+	CHECK(sweep(flat) == SCOPE_POINTS && s.sweeps == 3);
+	// Again: the next quiet poll, but a signal on the channel still holds it
+	now += 100;
+	scope_again(&s, now);
+	CHECK(scope_home_poll(&s, now, true) == SCOPE_ACT_NONE && s.phase == SCOPE_HELD);
+	scope_again(&s, now);
+	CHECK(scope_home_poll(&s, now, false) == SCOPE_ACT_TUNE);
+	scope_again(&s, now);	// in a sweep: nothing
+	CHECK(scope_sweeping(&s));
+	// The band's top: points past 108 MHz unread
+	scope_begin_bcast(&s, 106100000u, 3, 65000000u, 108000000u, now);
+	CHECK(scope_home_poll(&s, now, false) == SCOPE_ACT_TUNE);
+	CHECK(sweep(flat) == SCOPE_CENTER + 4 && s.level[SCOPE_CENTER + 3] == -120 &&
+	      s.level[SCOPE_CENTER + 4] == SCOPE_NO_LEVEL);
+	// The FM scope keeps its own steps and no wait
+	scope_begin(&s, CENTER, 1, BAND_LO, BAND_HI, now);
+	CHECK(!s.bcast && s.every_ms == 0 && s.step_hz == 12500u);
+}
+
 int main(void)
 {
 	test_points();
@@ -218,6 +258,7 @@ int main(void)
 	test_skip_and_range();
 	test_next_peak();
 	test_hist();
+	test_bcast();
 	if (failures) {
 		printf("scopeTest: %d FAILED\n", failures);
 		return 1;

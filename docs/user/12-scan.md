@@ -218,7 +218,14 @@ top, so you see a signal that comes and goes. Green is a signal, amber a strong 
 | Left / Right, the knob | move the cursor one frequency |
 | 4 / 6 | jump the cursor to the next signal left / right |
 | Up / Down | widen or narrow the span |
+| 5 | sweep now (broadcast stations) |
 | OK | open the VFO on the cursor's frequency |
 | Back | leave the band scope |
 
-A call on your channel pauses the sweep so you hear it. The scope works on FM channels only.
+A call on your channel pauses the sweep so you hear it. The scope works on FM channels and broadcast FM stations, not
+on DMR or air band AM.
+
+On a broadcast station the scope shows the stations around it: steps of 100 to 500 kHz, up to +-10 MHz, which is the
+whole FM band. The radio can't play the station while it reads other frequencies, so the station goes quiet for each
+sweep (a few seconds; the screen says "Sweeping"). A sweep comes when you open the screen, then every 30 seconds.
+Press 5 to sweep now. OK on another station tunes to it.

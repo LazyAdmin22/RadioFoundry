@@ -4820,9 +4820,19 @@ msgid "Starting"
 msgstr "正在启动"
 
 #: core/ui/ui_scope.c
+msgctxt "SCOPE_STATUS_SWEEPING"
+msgid "Sweeping"
+msgstr "扫描中"
+
+#: core/ui/ui_scope.c
 msgctxt "SCOPE_LABEL_SWEEP"
 msgid "Sweep"
 msgstr "扫描"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_HINT_AGAIN"
+msgid "5: sweep now"
+msgstr "5: 立即扫描"
 
 #: core/ui/ui_scope.c
 msgctxt "SCOPE_HINT"

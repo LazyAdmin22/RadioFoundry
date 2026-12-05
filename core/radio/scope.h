@@ -9,6 +9,10 @@
 // has settled. After each sweep the receiver goes back to the user's channel (LOOK): a signal there holds the scope
 // (HELD) until it has been gone SCOPE_RESUME_MS, so a call on the channel is heard whole; otherwise the next sweep
 // starts SCOPE_LOOK_MS later.
+//
+// On a broadcast station (scope_begin_bcast; Tyler Kramer, 2026) the broadcast receiver sweeps instead, in steps of
+// 100 kHz and up. It can't play the station while it reads another frequency, so the station goes quiet for each sweep
+// and the sweeps come SCOPE_BCAST_EVERY_MS apart, or at once on scope_again.
 #ifndef RADIO_SCOPE_H
 #define RADIO_SCOPE_H
 
@@ -24,6 +28,8 @@
 #define SCOPE_RESUME_MS		2000	// a signal on the user's channel ended: sweep again after this long
 #define SCOPE_SIGNAL_DB		10	// a point this far over the sweep's quietest is a signal
 #define SCOPE_HIST		16	// sweeps the waterfall keeps
+#define SCOPE_BCAST_EVERY_MS	30000	// broadcast: from the end of one sweep to the next
+#define SCOPE_BCAST_TUNE_MS	200	// broadcast: a point the receiver hasn't finished tuning by then is skipped
 
 typedef enum { SCOPE_OFF, SCOPE_SWEEP, SCOPE_LOOK, SCOPE_HELD } scope_phase_t;
 typedef enum { SCOPE_ACT_NONE, SCOPE_ACT_TUNE, SCOPE_ACT_HOME } scope_act_t;
@@ -32,6 +38,8 @@ typedef struct {
 	uint8_t phase;		// scope_phase_t
 	uint8_t span;		// 0 .. SCOPE_SPANS - 1
 	uint8_t at;		// SWEEP: the point being read
+	bool bcast;		// the broadcast receiver sweeps (scope_begin_bcast)
+	uint32_t every_ms;	// the least time on the user's channel between sweeps, past SCOPE_LOOK_MS (broadcast)
 	uint32_t center_hz, step_hz;
 	uint32_t lo_hz, hi_hz;	// the band the points must be in (inclusive)
 	uint32_t tuned_ms;	// SWEEP: when the point was tuned
@@ -45,12 +53,18 @@ typedef struct {
 
 // The step for a span
 uint32_t scope_step_hz(uint8_t span);
+// ... on a broadcast station: 100, 200, 400 and 500 kHz, +-2, 4, 8 and 10 MHz (the widest holds a whole band)
+uint32_t scope_bcast_step_hz(uint8_t span);
 // Point i's frequency
 uint32_t scope_hz(const scope_t *s, uint8_t i);
 // Start on center_hz (in lo_hz .. hi_hz): every level unread, LOOK as if it just ended, so the first poll that finds
 // the channel quiet starts a sweep
 void scope_begin(scope_t *s, uint32_t center_hz, uint8_t span, uint32_t lo_hz, uint32_t hi_hz, uint32_t now_ms);
+// The same on a broadcast station: its steps, a sweep every SCOPE_BCAST_EVERY_MS, the first at the first poll
+void scope_begin_bcast(scope_t *s, uint32_t center_hz, uint8_t span, uint32_t lo_hz, uint32_t hi_hz, uint32_t now_ms);
 void scope_end(scope_t *s);
+// Sweep at the next quiet poll rather than wait (broadcast, key 5): LOOK as if it just ended
+void scope_again(scope_t *s, uint32_t now_ms);
 static inline bool scope_on(const scope_t *s) { return s->phase != SCOPE_OFF; }
 static inline bool scope_sweeping(const scope_t *s) { return s->phase == SCOPE_SWEEP; }
 // SWEEP: the frequency to tune for the point being read

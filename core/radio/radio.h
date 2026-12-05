@@ -766,6 +766,8 @@ bool radio_get_dual(radio_dual_ref_t ref[2], uint8_t *sel, uint8_t *at);
 // The band scope (docs/spec/radio-features.md 2.3; Tyler Kramer, 2026): span 0 .. SCOPE_SPANS - 1 starts it on the
 // channel the receiver is on, or changes a running scope's span; RADIO_SCOPE_STOP ends it, back on the channel
 #define RADIO_SCOPE_STOP	(-1)
+// A running scope sweeps at once instead of waiting (a broadcast station's sweeps are far apart; Tyler Kramer, 2026)
+#define RADIO_SCOPE_AGAIN	(-2)
 void radio_req_scope(int8_t span);
 // Why a start was refused (radio_scope_view_t.why)
 typedef enum { RSCOPE_WHY_NONE, RSCOPE_WHY_NOT_FM, RSCOPE_WHY_SCAN, RSCOPE_WHY_BUSY } radio_scope_why_t;

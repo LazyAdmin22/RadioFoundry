@@ -4818,9 +4818,19 @@ msgid "Starting"
 msgstr "Avvio"
 
 #: core/ui/ui_scope.c
+msgctxt "SCOPE_STATUS_SWEEPING"
+msgid "Sweeping"
+msgstr "Scansione"
+
+#: core/ui/ui_scope.c
 msgctxt "SCOPE_LABEL_SWEEP"
 msgid "Sweep"
 msgstr "Scansione"
+
+#: core/ui/ui_scope.c
+msgctxt "SCOPE_HINT_AGAIN"
+msgid "5: sweep now"
+msgstr "5: scansiona ora"
 
 #: core/ui/ui_scope.c
 msgctxt "SCOPE_HINT"

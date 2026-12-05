@@ -13,7 +13,8 @@
 //   rds:<khz>,<name>,<text>  a broadcast station plays on khz with that RDS name and radio text ('_' a space, either
 //                       may be empty; the Ferrite theme shows them). A name starting with ~ is a ticker's word
 //                       (rds_text_t.ps_scrolls)
-//   sweep:<n>           the band scope sweeps n more times, a frame each (the waterfall fills)
+//   sweep:<n>           the band scope sweeps n more times, a frame each (the waterfall fills). On a broadcast
+//                       station (rds:) it shows stations instead, and 5 (RADIO_SCOPE_AGAIN) sweeps once more
 //   clock:<hhmm>[z]     the radio knows the time: local hh:mm, or UTC with z (the Ferrite strip shows it); clock:-
 //                       forgets it
 //   mondown ... monup   the monitor key held (FM: the squelch held open)
@@ -1552,8 +1553,27 @@ void radio_req_vfo_set(uint32_t hz)
 // sweep:<n> token runs n more, the weaker signal on two of three, a burst twelve steps up on a few, the noise moving
 static radio_scope_view_t sim_scope;
 
+// A broadcast station's sweep: the station in the middle, five others four, six, eleven, fifteen and seventeen
+// points away (the one eleven up fading out on some sweeps), an empty frequency about -82 dBm
+static void sim_scope_bcast_levels(scope_t *s, uint32_t k)
+{
+	static const struct { int8_t at, dbm; } st[] = { { 0, -48 }, { 4, -58 }, { -6, -63 }, { 11, -52 }, { -15, -67 },
+							{ 17, -60 } };
+	for (int i = 0; i < SCOPE_POINTS; i++) {
+		int lv = -82 + (int)((uint32_t)i * 7u + k * 3u) % 5 - 2;
+		for (unsigned j = 0; j < sizeof st / sizeof st[0]; j++)
+			if (i == SCOPE_CENTER + st[j].at && !(st[j].at == 11 && k % 4u == 2u))
+				lv = st[j].dbm + (int)(k % 3u);
+		s->level[i] = (int8_t)lv;
+	}
+}
+
 static void sim_scope_levels(scope_t *s, uint32_t k)
 {
+	if (s->bcast) {
+		sim_scope_bcast_levels(s, k);
+		return;
+	}
 	for (int i = 0; i < SCOPE_POINTS; i++) {
 		int d = i - (SCOPE_CENTER + 3), e = i - (SCOPE_CENTER - 9), f = i - (SCOPE_CENTER + 12);
 		int lv = -124 + (int)((uint32_t)i * 7u + k * 3u) % 5 - 2;
@@ -1569,16 +1589,27 @@ static void sim_scope_levels(scope_t *s, uint32_t k)
 void radio_req_scope(int8_t span)
 {
 	scope_t *s = &sim_scope.scope;
+	if (span == RADIO_SCOPE_AGAIN) {	// a sweep at once: done at once here
+		if (scope_on(s)) {
+			s->sweeps++;
+			sim_scope_levels(s, s->sweeps);
+			changed();
+		}
+		return;
+	}
 	scope_end(s);
 	sim_scope.why = RSCOPE_WHY_NONE;
 	if (span >= 0 && (view.ch.mode != RADIO_MODE_FM || view.scan != 0)) {
 		sim_scope.why = view.ch.mode != RADIO_MODE_FM ? RSCOPE_WHY_NOT_FM : RSCOPE_WHY_SCAN;
 	} else if (span >= 0) {
-		scope_begin(s, view.ch.rx_hz, (uint8_t)span, 0u, UINT32_MAX, 0u);
+		if (view.bcast)
+			scope_begin_bcast(s, view.ch.rx_hz, (uint8_t)span, 65000000u, 108000000u, 0u);
+		else
+			scope_begin(s, view.ch.rx_hz, (uint8_t)span, 0u, UINT32_MAX, 0u);
 		sim_scope_levels(s, 0);
 		s->phase = SCOPE_LOOK;
-		s->sweeps = 3;
-		s->sweep_ms = 1050;
+		s->sweeps = view.bcast ? 1 : 3;
+		s->sweep_ms = view.bcast ? 2400 : 1050;
 	}
 	changed();
 }
@@ -1586,8 +1617,8 @@ void radio_req_scope(int8_t span)
 bool radio_get_scope(radio_scope_view_t *out)
 {
 	*out = sim_scope;
-	if (scope_on(&out->scope) && view.state == RS_RX)
-		out->scope.phase = SCOPE_HELD;	// a call on the channel holds it
+	if (scope_on(&out->scope) && view.state == RS_RX && !out->scope.bcast)
+		out->scope.phase = SCOPE_HELD;	// a call on the channel holds it (a station playing doesn't)
 	return scope_on(&out->scope);
 }
 #endif
@@ -3071,6 +3102,9 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "aprs_to") == 0) snprintf(got, sizeof got, "%s", sim_rec.last_aprs_to);
 	else if (strcmp(key, "aprs_flags") == 0) snprintf(got, sizeof got, "%u", sim_rec.last_aprs_flags);
 	else if (strcmp(key, "scanning") == 0) snprintf(got, sizeof got, "%u", view.scan != 0 && view.scan != 3);
+#if CONFIG_BAND_SCOPE
+	else if (strcmp(key, "sweeps") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_scope.scope.sweeps);
+#endif
 #if CONFIG_DUAL_WATCH
 	else if (strcmp(key, "dual") == 0) snprintf(got, sizeof got, "%u", ui_st.dual.on && view.scan == 3);
 	else if (strcmp(key, "azone") == 0) snprintf(got, sizeof got, "%u", sim_dual[0].zone);

@@ -231,6 +231,10 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "band_scope_dmr", "theme:ferrite ok 6 up ok" },
 	// The waterfall after 16 more sweeps: a signal that comes and goes, a burst, the cursor jumped to the strong one
 	{ "band_scope_waterfall", "theme:ferrite down ok 6 up ok sweep:16 6" },
+#if CONFIG_BCAST_RDS
+	// On a broadcast station: stations a few 200 kHz steps apart, the cursor jumped to the next one up
+	{ "band_scope_bcast", "theme:ferrite rds:101100,CBC_R1,Now_playing ok 6 up ok sweep:15 6" },
+#endif
 #endif
 #if CONFIG_BCAST_RDS
 	// RDS station text (Tyler Kramer, 2026): a station's name and radio text, and a long text that wraps
@@ -539,6 +543,7 @@ static const struct { const char *name; unsigned flags; } gallery_color[] = {
 	{ "band_scope_rx", G_FERRITE },
 	{ "band_scope_dmr", G_FERRITE },
 	{ "band_scope_waterfall", G_FERRITE },
+	{ "band_scope_bcast", G_FERRITE },
 #endif
 #if CONFIG_BCAST_RDS
 	{ "home_rds", G_FERRITE },

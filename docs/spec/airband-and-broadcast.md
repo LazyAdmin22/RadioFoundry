@@ -195,6 +195,11 @@ broadcast plays, so the two never ask for the speaker at once (hal_bcast.h `audi
 | Limit | a station that sends a wrong time passes the check; the two-minute agreement only catches broken groups |
 | Host side | the debug link's `rds` section: `rds.ct_n rds.ct_mjd rds.ct_min rds.ct_off` |
 
+### 4.8 The band scope on a station
+
+With `CONFIG_BAND_SCOPE`, the band scope sweeps the broadcast receiver on a broadcast station, in steps of 100 kHz and
+up, the station silent for each sweep and the sweeps 30 s apart. Behavior: [radio-features.md 2.3](radio-features.md#23-band-scope-config_band_scope).
+
 ## 5. Build switches
 
 | Switch | Default | Covers |
@@ -211,7 +216,7 @@ The board must also set the capability bits; without them the code does nothing 
 
 | Test | Covers |
 |---|---|
-| `tests/host/radioListenBandsTest.c` | AM and broadcast channels and VFO, TX refusal, squelch, the steps, a dead receiver, RDS groups into the name and a new frequency starting it over, two clock groups setting the position service's time |
+| `tests/host/radioListenBandsTest.c` | AM and broadcast channels and VFO, TX refusal, squelch, the steps, a dead receiver, RDS groups into the name and a new frequency starting it over, two clock groups setting the position service's time, the band scope sweeping the broadcast receiver (silent, each point once tuned, a stuck tune skipped, RDS text kept, the 30 s wait and key 5) |
 | `tests/host/rdsTest.c` | the RDS decoder (4.6, 4.7): name, radio text 2A and 2B, confirmation by repetition, errors, a new message, a new station, characters, the clock's fields and its two-minute confirmation |
 | `tests/host/positionClockTest.c` | the RDS time in the position service (4.7): counted forward, a new day, month ends, leap years, the tick's wrap |
 | `tests/host/rda5807mTest.c` | the driver against a register model, including RDS_EN, RDSR, the error levels and E blocks |
