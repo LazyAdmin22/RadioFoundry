@@ -137,8 +137,14 @@ scope_act_t scope_bcast_poll(scope_t *s, uint32_t now_ms, bool tuning, int16_t d
 	if (!s->done) {
 		s->done = true;
 		s->done_ms = now_ms;
+		s->last = INT8_MIN;
 	}
-	return now_ms - s->done_ms >= SCOPE_BCAST_LEVEL_MS ? take(s, now_ms, dbm) : SCOPE_ACT_NONE;
+	int8_t prev = s->last;
+	s->last = (int8_t)(dbm < -127 ? -127 : dbm > -1 ? -1 : dbm);
+	uint32_t since = now_ms - s->done_ms;
+	if (since < SCOPE_BCAST_LEVEL_MS || (since < SCOPE_BCAST_LEVEL_MAX_MS && s->last > prev))
+		return SCOPE_ACT_NONE;	// too soon, or still climbing
+	return take(s, now_ms, dbm);
 }
 
 scope_act_t scope_home_poll(scope_t *s, uint32_t now_ms, bool busy)

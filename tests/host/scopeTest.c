@@ -265,9 +265,23 @@ static void test_bcast(void)
 	CHECK(!s.bcast && s.every_ms == 0 && s.step_hz == 12500u);
 }
 
+// The broadcast receiver's level, done tuning at `done`, one poll every 25 ms: from the poll at done + 25 * i
+static int16_t climb[] = { -92, -90, -85, -80, -72, -66, -62, -62, -61 };
+
+// Polls from done on, with levels lv[]: the time the point was read, 0 if not by the last
+static uint32_t read_at(uint32_t done, const int16_t *lv, int n)
+{
+	for (int i = 0; i < n; i++) {
+		uint32_t t = done + 25u * (uint32_t)i;
+		if (scope_bcast_poll(&s, t, false, lv[i]) != SCOPE_ACT_NONE)
+			return t;
+	}
+	return 0;
+}
+
 // A broadcast point's reading (Tyler Kramer, 2026): not while the receiver tunes (skipped after SCOPE_BCAST_TUNE_MS),
-// and not until SCOPE_BCAST_LEVEL_MS after it says it has tuned, as its level lags (a station read -92 dBm at once on
-// the radio, -62 a moment later)
+// and not before SCOPE_BCAST_LEVEL_MS after it says it has tuned; then once the level stops climbing (on the radio a
+// station at -62 dBm read -92 at once and -76 after 100 ms), at SCOPE_BCAST_LEVEL_MAX_MS at the latest
 static void test_bcast_level(void)
 {
 	now = 50000;
@@ -278,23 +292,33 @@ static void test_bcast_level(void)
 	CHECK(scope_bcast_poll(&s, now, true, -92) == SCOPE_ACT_NONE);	// still tuning
 	now += 25;
 	uint32_t done = now;
-	CHECK(scope_bcast_poll(&s, now, false, -92) == SCOPE_ACT_NONE && s.done && s.done_ms == done);
-	CHECK(scope_bcast_poll(&s, done + SCOPE_BCAST_LEVEL_MS - 1, false, -92) == SCOPE_ACT_NONE);
-	CHECK(s.level[0] == SCOPE_NO_LEVEL);
-	CHECK(scope_bcast_poll(&s, done + SCOPE_BCAST_LEVEL_MS, false, -62) == SCOPE_ACT_TUNE && s.level[0] == -62 &&
-	      s.at == 1);
-	// The next point starts its wait over
-	now = done + SCOPE_BCAST_LEVEL_MS;
+	// A station: read once it stops climbing, past the least wait
+	CHECK(read_at(done, climb, 9) == done + 7 * 25 && s.level[0] == -62 && s.at == 1 && s.done_ms == done);
+	// An empty frequency: level at once, read at the least wait
+	now = done + 7 * 25;
 	scope_tuned(&s, now);
 	CHECK(!s.done);
-	CHECK(scope_bcast_poll(&s, now + 25, false, -90) == SCOPE_ACT_NONE);
-	CHECK(scope_bcast_poll(&s, now + 25 + SCOPE_BCAST_LEVEL_MS, false, -70) == SCOPE_ACT_TUNE && s.level[1] == -70);
-	// A receiver that never says it has tuned: skipped, unread
+	static const int16_t flat_lv[] = { -85, -85, -85, -85, -85, -85 };
+	CHECK(read_at(now + 25, flat_lv, 6) == now + 25 + SCOPE_BCAST_LEVEL_MS && s.level[1] == -85);
+	// One a little under the poll's before at the least wait: read then, its own level
 	now += 25 + SCOPE_BCAST_LEVEL_MS;
 	scope_tuned(&s, now);
+	static const int16_t dip[] = { -92, -88, -84, -83, -84, -80 };
+	CHECK(read_at(now + 25, dip, 6) == now + 25 + SCOPE_BCAST_LEVEL_MS && s.level[2] == -84);
+	// Still climbing at the most wait: read there
+	now += 25 + SCOPE_BCAST_LEVEL_MS;
+	scope_tuned(&s, now);
+	int16_t up[SCOPE_BCAST_LEVEL_MAX_MS / 25 + 4];
+	for (int i = 0; i < (int)(sizeof up / sizeof up[0]); i++)
+		up[i] = (int16_t)(-120 + i);
+	CHECK(read_at(now + 25, up, (int)(sizeof up / sizeof up[0])) == now + 25 + SCOPE_BCAST_LEVEL_MAX_MS &&
+	      s.level[3] == -120 + SCOPE_BCAST_LEVEL_MAX_MS / 25 && s.at == 4);
+	// A receiver that never says it has tuned: skipped, unread
+	now += 25 + SCOPE_BCAST_LEVEL_MAX_MS;
+	scope_tuned(&s, now);
 	CHECK(scope_bcast_poll(&s, now + SCOPE_BCAST_TUNE_MS - 1, true, -60) == SCOPE_ACT_NONE);
-	CHECK(scope_bcast_poll(&s, now + SCOPE_BCAST_TUNE_MS, true, -60) == SCOPE_ACT_TUNE && s.level[2] == SCOPE_NO_LEVEL &&
-	      s.at == 3);
+	CHECK(scope_bcast_poll(&s, now + SCOPE_BCAST_TUNE_MS, true, -60) == SCOPE_ACT_TUNE && s.level[4] == SCOPE_NO_LEVEL &&
+	      s.at == 5);
 	// Out of a sweep: nothing
 	scope_hold(&s, now);
 	CHECK(scope_bcast_poll(&s, now + 99999, false, -60) == SCOPE_ACT_NONE);
