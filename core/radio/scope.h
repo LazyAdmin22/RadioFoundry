@@ -30,6 +30,7 @@
 #define SCOPE_HIST		16	// sweeps the waterfall keeps
 #define SCOPE_BCAST_EVERY_MS	30000	// broadcast: from the end of one sweep to the next
 #define SCOPE_BCAST_TUNE_MS	200	// broadcast: a point the receiver hasn't finished tuning by then is skipped
+#define SCOPE_BCAST_LEVEL_MS	100	// broadcast: read this long after the receiver says it has tuned (its level lags)
 
 typedef enum { SCOPE_OFF, SCOPE_SWEEP, SCOPE_LOOK, SCOPE_HELD } scope_phase_t;
 typedef enum { SCOPE_ACT_NONE, SCOPE_ACT_TUNE, SCOPE_ACT_HOME } scope_act_t;
@@ -43,6 +44,8 @@ typedef struct {
 	uint32_t center_hz, step_hz;
 	uint32_t lo_hz, hi_hz;	// the band the points must be in (inclusive)
 	uint32_t tuned_ms;	// SWEEP: when the point was tuned
+	uint32_t done_ms;	// SWEEP, broadcast: when the receiver first said it had tuned the point (done)
+	bool done;
 	uint32_t phase_ms;	// when LOOK began
 	uint32_t heard_ms;	// HELD: the last poll with a signal on the user's channel
 	uint32_t sweep_start_ms;
@@ -76,6 +79,10 @@ void scope_tuned(scope_t *s, uint32_t now_ms);
 scope_act_t scope_skip(scope_t *s, uint32_t now_ms);
 // SWEEP, every poll: a reading past the settle is the point's level, and the sweep moves on (TUNE or HOME as above)
 scope_act_t scope_poll(scope_t *s, uint32_t now_ms, int16_t dbm);
+// The same on a broadcast station (Tyler Kramer, 2026). tuning: the receiver says it is still tuning (the point is
+// skipped once that has lasted SCOPE_BCAST_TUNE_MS). Once it has tuned, its level lags behind (on the radio a station
+// at -62 dBm read -92 at once), so the reading is taken SCOPE_BCAST_LEVEL_MS later
+scope_act_t scope_bcast_poll(scope_t *s, uint32_t now_ms, bool tuning, int16_t dbm);
 // LOOK and HELD, every poll on the user's channel. busy: a signal there, the monitor, a transmission. TUNE: a sweep
 // starts (tune scope_tune_hz)
 scope_act_t scope_home_poll(scope_t *s, uint32_t now_ms, bool busy);

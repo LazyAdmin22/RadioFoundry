@@ -45,6 +45,7 @@ static struct {
 	uint16_t rds[16][4];	// RDS groups the receiver gives, one a poll (rds_n of them, from rds_at)
 	int rds_n, rds_at;
 	int tune_polls, tuning_left;	// status polls each tune says it is still tuning
+	int stale_polls, stale_left;	// ... then reads a stale level (as the RDA5807M on the radio), the real one after
 } bc;
 
 static bool b_power(bool on)
@@ -64,6 +65,7 @@ static bool b_tune(uint32_t khz)
 	bc.tune_calls++;
 	bc.khz = khz;
 	bc.tuning_left = bc.tune_polls;
+	bc.stale_left = bc.stale_polls;
 	return bc.on;
 }
 static bool b_seek(bool up) { (void)up; return false; }
@@ -77,8 +79,12 @@ static bool b_status(bcast_status_t *st)
 	st->khz = bc.khz;
 	st->rssi = bc.sig_khz != 0 && bc.sig_khz == bc.khz ? bc.rssi : 5;
 	st->tuning = bc.tuning_left > 0;
-	if (bc.tuning_left > 0)
+	if (bc.tuning_left > 0) {
 		bc.tuning_left--;
+	} else if (bc.stale_left > 0) {
+		bc.stale_left--;
+		st->rssi = 15;
+	}
 	return true;
 }
 static void b_audio(bool on) { bc.audio = on; }
@@ -772,11 +778,14 @@ static void test_bcast_clock(void)
 
 #if CONFIG_BAND_SCOPE && CONFIG_BCAST_RDS
 // The band scope on a broadcast station (Tyler Kramer, 2026): the broadcast receiver sweeps in 200 kHz steps, silent
-// while it does, each point read once tuned; then the station plays again with its RDS text kept, and the next sweep
-// waits SCOPE_BCAST_EVERY_MS or comes at once on RADIO_SCOPE_AGAIN
+// while it does, each point read SCOPE_BCAST_LEVEL_MS after it has tuned (the receiver's level lags: a stale reading
+// before then made every point the same on the radio); then the station plays again with its RDS text kept, and the
+// next sweep waits SCOPE_BCAST_EVERY_MS or comes at once on RADIO_SCOPE_AGAIN
+#define BCAST_POINT_MS	(RADIO_POLL_MS + SCOPE_BCAST_LEVEL_MS)	// a point: the poll that sees it tuned, then the wait
 static void test_bcast_scope(void)
 {
 	start();
+	bc.stale_polls = SCOPE_BCAST_LEVEL_MS / RADIO_POLL_MS - 1;	// stale for most of the wait
 	req(RREQ_ZONE_POS, 6);	// WXYZ 101.100
 	bc.sig_khz = 101100;
 	bc.rssi = 65;
@@ -798,10 +807,12 @@ static void test_bcast_scope(void)
 	      sm.scope.scope.step_hz == 200000u && sm.scope.scope.lo_hz == 65000000u);
 	run(RADIO_POLL_MS);	// a station playing isn't a call: the first poll sweeps
 	CHECK(scope_sweeping(&sm.scope.scope) && !bc.audio && bc.khz == 101100 - 20 * 200);
-	run(SCOPE_POINTS * RADIO_POLL_MS);
+	run(SCOPE_POINTS * BCAST_POINT_MS - RADIO_POLL_MS);
+	CHECK(scope_sweeping(&sm.scope.scope) && !bc.audio);	// the last point's wait
+	run(RADIO_POLL_MS);
 	CHECK(sm.scope.scope.sweeps == 1 && sm.scope.scope.phase == SCOPE_LOOK);
 	CHECK(bc.khz == 101100 && bc.audio);
-	run(RADIO_POLL_MS);	// the tune back ends the reception; the next poll's station opens it again
+	run(SCOPE_BCAST_LEVEL_MS);	// the tune back ends the reception; the station opens it again once its level is real
 	CHECK(sm.view.state == RS_RX && bc.audio);
 	CHECK(sm.scope.scope.level[SCOPE_CENTER] == 65 + RADIO_BCAST_DBUV_DBM &&
 	      sm.scope.scope.level[0] == 5 + RADIO_BCAST_DBUV_DBM);
@@ -813,14 +824,15 @@ static void test_bcast_scope(void)
 	req(RREQ_SCOPE, RADIO_SCOPE_AGAIN);
 	run(RADIO_POLL_MS);
 	CHECK(scope_sweeping(&sm.scope.scope) && !bc.audio);
-	run(SCOPE_POINTS * RADIO_POLL_MS);
+	run(SCOPE_POINTS * BCAST_POINT_MS);
 	CHECK(sm.scope.scope.sweeps == 2 && bc.audio && bc.khz == 101100);
 
 	// A receiver slow to tune: each point read once it says it has
 	bc.tune_polls = 2;
 	req(RREQ_SCOPE, RADIO_SCOPE_AGAIN);
-	run(SCOPE_POINTS * 3 * RADIO_POLL_MS + 4 * RADIO_POLL_MS);
-	CHECK(sm.scope.scope.sweeps == 3 && sm.scope.scope.sweep_ms >= SCOPE_POINTS * 3 * RADIO_POLL_MS);
+	run(SCOPE_POINTS * (2 * RADIO_POLL_MS + BCAST_POINT_MS) + 4 * RADIO_POLL_MS);
+	CHECK(sm.scope.scope.sweeps == 3 &&
+	      sm.scope.scope.sweep_ms >= SCOPE_POINTS * (2 * RADIO_POLL_MS + BCAST_POINT_MS));
 	CHECK(sm.scope.scope.level[SCOPE_CENTER] == 65 + RADIO_BCAST_DBUV_DBM &&
 	      sm.scope.scope.level[1] == 5 + RADIO_BCAST_DBUV_DBM);
 	// ... and one that never says so: each point skipped after SCOPE_BCAST_TUNE_MS, then back on the station
@@ -831,6 +843,8 @@ static void test_bcast_scope(void)
 	      bc.khz == 101100 && bc.audio);
 	bc.tune_polls = 0;
 	bc.tuning_left = 0;
+	bc.stale_polls = 0;
+	bc.stale_left = 0;
 
 	// Stopped in a sweep: the station again
 	req(RREQ_SCOPE, RADIO_SCOPE_AGAIN);

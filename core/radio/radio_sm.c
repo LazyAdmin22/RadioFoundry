@@ -9011,9 +9011,9 @@ static bool scope_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now
 	if (away) {
 		scope_act_t a;
 #if CONFIG_BCAST_FM
-		// The broadcast receiver says when it has tuned: a reading before then is of the frequency before
-		if (s->bcast && sm->bcast_tuning)
-			a = now_ms - s->tuned_ms >= SCOPE_BCAST_TUNE_MS ? scope_skip(s, now_ms) : SCOPE_ACT_NONE;
+		// The broadcast receiver says when it has tuned, and its level comes a while after (scope_bcast_poll)
+		if (s->bcast)
+			a = scope_bcast_poll(s, now_ms, sm->bcast_tuning, st->rssi_dbm);
 		else
 #endif
 			a = scope_poll(s, now_ms, st->rssi_dbm);

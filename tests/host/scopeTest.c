@@ -4,7 +4,7 @@
 // The band scope engine (core/radio/scope.c): the points around the channel, the settle before a reading, a whole sweep
 // and its time, the band's edges, the look on the channel between sweeps, the hold while the channel is busy, a point
 // the receiver can't read, and the level's range. The jump to the next signal and the waterfall's rows. A broadcast
-// station's steps and the wait between its sweeps.
+// station's steps and the wait between its sweeps, and its reading taken once the receiver's level has caught up.
 #include <stdio.h>
 #include <string.h>
 #include "radio/scope.h"
@@ -265,6 +265,41 @@ static void test_bcast(void)
 	CHECK(!s.bcast && s.every_ms == 0 && s.step_hz == 12500u);
 }
 
+// A broadcast point's reading (Tyler Kramer, 2026): not while the receiver tunes (skipped after SCOPE_BCAST_TUNE_MS),
+// and not until SCOPE_BCAST_LEVEL_MS after it says it has tuned, as its level lags (a station read -92 dBm at once on
+// the radio, -62 a moment later)
+static void test_bcast_level(void)
+{
+	now = 50000;
+	scope_begin_bcast(&s, 101100000u, 1, 65000000u, 108000000u, now);
+	CHECK(scope_home_poll(&s, now, false) == SCOPE_ACT_TUNE && s.at == 0);
+	scope_tuned(&s, now);
+	now += 25;
+	CHECK(scope_bcast_poll(&s, now, true, -92) == SCOPE_ACT_NONE);	// still tuning
+	now += 25;
+	uint32_t done = now;
+	CHECK(scope_bcast_poll(&s, now, false, -92) == SCOPE_ACT_NONE && s.done && s.done_ms == done);
+	CHECK(scope_bcast_poll(&s, done + SCOPE_BCAST_LEVEL_MS - 1, false, -92) == SCOPE_ACT_NONE);
+	CHECK(s.level[0] == SCOPE_NO_LEVEL);
+	CHECK(scope_bcast_poll(&s, done + SCOPE_BCAST_LEVEL_MS, false, -62) == SCOPE_ACT_TUNE && s.level[0] == -62 &&
+	      s.at == 1);
+	// The next point starts its wait over
+	now = done + SCOPE_BCAST_LEVEL_MS;
+	scope_tuned(&s, now);
+	CHECK(!s.done);
+	CHECK(scope_bcast_poll(&s, now + 25, false, -90) == SCOPE_ACT_NONE);
+	CHECK(scope_bcast_poll(&s, now + 25 + SCOPE_BCAST_LEVEL_MS, false, -70) == SCOPE_ACT_TUNE && s.level[1] == -70);
+	// A receiver that never says it has tuned: skipped, unread
+	now += 25 + SCOPE_BCAST_LEVEL_MS;
+	scope_tuned(&s, now);
+	CHECK(scope_bcast_poll(&s, now + SCOPE_BCAST_TUNE_MS - 1, true, -60) == SCOPE_ACT_NONE);
+	CHECK(scope_bcast_poll(&s, now + SCOPE_BCAST_TUNE_MS, true, -60) == SCOPE_ACT_TUNE && s.level[2] == SCOPE_NO_LEVEL &&
+	      s.at == 3);
+	// Out of a sweep: nothing
+	scope_hold(&s, now);
+	CHECK(scope_bcast_poll(&s, now + 99999, false, -60) == SCOPE_ACT_NONE);
+}
+
 int main(void)
 {
 	test_points();
@@ -275,6 +310,7 @@ int main(void)
 	test_next_peak();
 	test_hist();
 	test_bcast();
+	test_bcast_level();
 	if (failures) {
 		printf("scopeTest: %d FAILED\n", failures);
 		return 1;

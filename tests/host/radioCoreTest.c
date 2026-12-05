@@ -4365,6 +4365,13 @@ bool radio_get_rds(rds_text_t *out)
 	return out->pi != 0;
 }
 #endif
+#if CONFIG_BAND_SCOPE
+bool radio_get_scope(radio_scope_view_t *out)
+{
+	*out = sm.scope;
+	return scope_on(&out->scope);
+}
+#endif
 bool radio_get_dual(radio_dual_ref_t ref[2], uint8_t *sel, uint8_t *at)
 {
 	ref[0] = sm.dual[0];

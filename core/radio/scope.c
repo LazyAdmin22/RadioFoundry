@@ -101,6 +101,7 @@ void scope_again(scope_t *s, uint32_t now_ms)
 void scope_tuned(scope_t *s, uint32_t now_ms)
 {
 	s->tuned_ms = now_ms;
+	s->done = false;
 }
 
 scope_act_t scope_skip(scope_t *s, uint32_t now_ms)
@@ -111,12 +112,33 @@ scope_act_t scope_skip(scope_t *s, uint32_t now_ms)
 	return advance(s, (uint8_t)(s->at + 1u), now_ms);
 }
 
+// The point's level, and on to the next
+static scope_act_t take(scope_t *s, uint32_t now_ms, int16_t dbm)
+{
+	s->level[s->at] = (int8_t)(dbm < -127 ? -127 : dbm > -1 ? -1 : dbm);
+	return advance(s, (uint8_t)(s->at + 1u), now_ms);
+}
+
 scope_act_t scope_poll(scope_t *s, uint32_t now_ms, int16_t dbm)
 {
 	if (s->phase != SCOPE_SWEEP || now_ms - s->tuned_ms < SCOPE_SETTLE_MS)
 		return SCOPE_ACT_NONE;
-	s->level[s->at] = (int8_t)(dbm < -127 ? -127 : dbm > -1 ? -1 : dbm);
-	return advance(s, (uint8_t)(s->at + 1u), now_ms);
+	return take(s, now_ms, dbm);
+}
+
+scope_act_t scope_bcast_poll(scope_t *s, uint32_t now_ms, bool tuning, int16_t dbm)
+{
+	if (s->phase != SCOPE_SWEEP)
+		return SCOPE_ACT_NONE;
+	if (tuning) {
+		s->done = false;
+		return now_ms - s->tuned_ms >= SCOPE_BCAST_TUNE_MS ? scope_skip(s, now_ms) : SCOPE_ACT_NONE;
+	}
+	if (!s->done) {
+		s->done = true;
+		s->done_ms = now_ms;
+	}
+	return now_ms - s->done_ms >= SCOPE_BCAST_LEVEL_MS ? take(s, now_ms, dbm) : SCOPE_ACT_NONE;
 }
 
 scope_act_t scope_home_poll(scope_t *s, uint32_t now_ms, bool busy)

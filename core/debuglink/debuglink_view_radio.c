@@ -243,6 +243,21 @@ void debuglink_view_scope(const radio_view_t *v, dl_text_t *t)
 {
 #if CONFIG_BAND_SCOPE
 	dl_text(t, "scope.built=1\nscope.phase=%u\nscope.sweep_ms=%u\n", v->scope_phase, v->scope_sweep_ms);
+	// The points' levels, so a flat sweep (a level read too soon) shows over the cable
+	radio_scope_view_t sv;
+	if (!radio_get_scope(&sv))
+		return;
+	const scope_t *s = &sv.scope;
+	dl_text(t, "scope.bcast=%u\nscope.center_khz=%lu\nscope.step_khz=%lu\nscope.levels=", s->bcast ? 1u : 0u,
+		(unsigned long)(s->center_hz / 1000u), (unsigned long)(s->step_hz / 1000u));
+	for (int i = 0; i < SCOPE_POINTS; i++) {
+		const char *sep = i == 0 ? "" : ",";
+		if (s->level[i] == SCOPE_NO_LEVEL)
+			dl_text(t, "%s-", sep);
+		else
+			dl_text(t, "%s%d", sep, s->level[i]);
+	}
+	dl_text(t, "\n");
 #else
 	(void)v;
 	dl_text(t, "scope.built=0\n");
