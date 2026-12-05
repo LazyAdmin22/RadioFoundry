@@ -3,8 +3,9 @@
 // Copyright (c) 2026 Tyler Kramer
 // Tools > Band scope (CONFIG_BAND_SCOPE; docs/spec/radio-features.md 2.3), the Ferrite layout's
 // only: the signal level around the channel as one bar a frequency, the channel's in the middle under a dashed line.
-// Left / Right (the knob) move a cursor and show its frequency and level, Up / Down widen or narrow the span, OK
-// opens the VFO on the cursor's frequency. The radio core sweeps while the screen is open (radio_req_scope) and goes
+// Left / Right (the knob) move a cursor and show its frequency and level, 4 / 6 jump it to the next signal, Up / Down
+// widen or narrow the span, OK opens the VFO on the cursor's frequency. Under the bars a waterfall shows the sweeps
+// before, newest on top. The radio core sweeps while the screen is open (radio_req_scope) and goes
 // back to the channel between sweeps; leaving the screen stops it.
 #include "config.h"
 #if CONFIG_BAND_SCOPE
@@ -16,10 +17,34 @@
 
 #define FLOOR_DBM	(-130)	// the bars' bottom and top
 #define TOP_DBM		(-50)
-#define OVER_NOISE_DB	10	// a bar this far over the sweep's quietest point is a signal (bright)
+#define WF_FAINT_DB	3	// the waterfall: a cell this far over its sweep's floor starts to show ...
+#define WF_HOT_DB	30	// ... green at SCOPE_SIGNAL_DB and on to amber here
 
 static uint8_t span = 1;	// +-250 kHz; kept between visits
 static uint8_t cursor = SCOPE_CENTER;
+static scope_hist_t hist;	// the waterfall's sweeps (Tyler Kramer, 2026)
+
+// a and b mixed, t of 16 parts b (RGB565)
+static color_t mix(color_t a, color_t b, int t)
+{
+	int r = (((a >> 11) & 31) * (16 - t) + ((b >> 11) & 31) * t) / 16;
+	int g = (((a >> 5) & 63) * (16 - t) + ((b >> 5) & 63) * t) / 16;
+	int bl = ((a & 31) * (16 - t) + (b & 31) * t) / 16;
+	return (color_t)((r << 11) | (g << 5) | bl);
+}
+
+// A waterfall cell for a level db over its sweep's floor: the card's background, then towards green up to a signal,
+// then towards amber
+static color_t wf_color(int db)
+{
+	if (db < WF_FAINT_DB)
+		return ui_col.hint_bg;
+	if (db < SCOPE_SIGNAL_DB)
+		return mix(ui_col.hint_bg, ui_col.rx, (db - WF_FAINT_DB + 1) * 8 / (SCOPE_SIGNAL_DB - WF_FAINT_DB));
+	if (db >= WF_HOT_DB)
+		return ui_col.warn;
+	return mix(ui_col.rx, ui_col.warn, (db - SCOPE_SIGNAL_DB) * 16 / (WF_HOT_DB - SCOPE_SIGNAL_DB));
+}
 
 static int bar_h(int level, int h)
 {
@@ -43,32 +68,47 @@ static void sb_khz(sbuf_t *b, uint32_t hz)
 	sb_u32(b, (hz / 1000u) % 1000u, 3);
 }
 
-// The card, the bars of s (NULL: none), the channel's dashed line and the cursor
+// The card: the bars of s (NULL: none) on top, the waterfall of the sweeps before under them (Tyler Kramer, 2026), the
+// channel's dashed line through the bars and the cursor through both
 static void draw_graph(const scope_t *s, int x, int y, int w, int h)
 {
 	ui_ferrite_card(x, y, w, h, ui_col.line, 2);
 	int pitch = (w - 8) / SCOPE_POINTS;
-	int bh_max = h - 10;
+	// The waterfall's rows: the lower 45 percent of the card, one or more pixels a sweep
+	int row_h = (h - 10) * 45 / 100 / SCOPE_HIST;
+	int wf_h = row_h * SCOPE_HIST;
+	int bh_max = h - 10 - (row_h > 0 ? wf_h + 3 : 0);
 	if (pitch < 2 || bh_max < 4)
 		return;
 	int x0 = x + (w - pitch * SCOPE_POINTS) / 2;
-	int base = y + h - 5;
-	int quiet = 0;
-	for (int i = 0; s != NULL && i < SCOPE_POINTS; i++) {
-		if (s->level[i] != SCOPE_NO_LEVEL && (quiet == 0 || s->level[i] < quiet))
-			quiet = s->level[i];
-	}
+	int base = y + 5 + bh_max;	// the bars' foot
+	int8_t quiet = s != NULL ? scope_floor(s->level) : SCOPE_NO_LEVEL;
 	for (int i = 0; s != NULL && i < SCOPE_POINTS; i++) {
 		if (s->level[i] == SCOPE_NO_LEVEL)
 			continue;
 		int bh = bar_h(s->level[i], bh_max);
-		color_t c = s->level[i] >= quiet + OVER_NOISE_DB ? ui_col.rx : ui_col.dim;
+		color_t c = s->level[i] >= quiet + SCOPE_SIGNAL_DB ? ui_col.rx : ui_col.dim;
 		gfx_fill(x0 + i * pitch, base - bh, pitch - 1, bh, c);
 	}
 	int cx = x0 + SCOPE_CENTER * pitch + (pitch - 1) / 2;
 	for (int yy = y + 4; yy < base; yy += 6)
 		gfx_vline(cx, yy, yy + 3 < base ? 3 : base - yy, ui_col.focus);
-	gfx_rect(x0 + cursor * pitch - 1, y + 4, pitch + 1, base - y - 3, ui_col.warn);
+	int bottom = base;
+	if (row_h > 0) {
+		int wy = base + 3;
+		gfx_hline(x0, base + 1, pitch * SCOPE_POINTS - 1, ui_col.line);
+		for (uint8_t age = 0; s != NULL && age < SCOPE_HIST; age++) {
+			const int8_t *row = scope_hist_row(&hist, age);
+			if (row == NULL)
+				break;
+			int8_t q = scope_floor(row);
+			for (int i = 0; i < SCOPE_POINTS; i++)
+				if (row[i] != SCOPE_NO_LEVEL && q != SCOPE_NO_LEVEL)
+					gfx_fill(x0 + i * pitch, wy + age * row_h, pitch - 1, row_h, wf_color(row[i] - q));
+		}
+		bottom = wy + wf_h;
+	}
+	gfx_rect(x0 + cursor * pitch - 1, y + 4, pitch + 1, bottom - y - 3, ui_col.warn);
 }
 
 static void scope_draw(void)
@@ -77,6 +117,8 @@ static void scope_draw(void)
 	radio_scope_view_t sv;
 	bool on = radio_get_scope(&sv);
 	const scope_t *s = &sv.scope;
+	if (on)
+		scope_hist_push(&hist, s);	// a sweep that ended since the last frame: the waterfall's newest row
 	const font_t *sm = ui_layout.small, *md = ui_layout.medium, *lg = ui_layout.large;
 	int w = gfx_width();
 	char buf[48];
@@ -162,7 +204,7 @@ static void scope_draw(void)
 	gfx_text_fit(sm, buf, w - 4, fit, sizeof fit);	// a translation can be longer than the line
 	gfx_text(sm, 2, status_y, fit, c);
 
-	ui_draw_bottom(&ui_st, TR(SCOPE_HINT, "<> move  OK tune  Back"));
+	ui_draw_bottom(&ui_st, TR(SCOPE_HINT, "<> move  4/6 jump  OK tune  Back"));
 	ui_draw_banner(&ui_st);
 }
 
@@ -175,6 +217,16 @@ static bool scope_key(const input_event_t *ev)
 		switch (ev->action) {
 		case ACT_NAV_RIGHT: move = 1; break;
 		case ACT_NAV_LEFT: move = -1; break;
+		case ACT_DIGIT_4:
+		case ACT_DIGIT_6: {
+			// The next signal that way (Tyler Kramer, 2026): the strongest point of it, in the last sweep's levels
+			radio_scope_view_t sv;
+			if (radio_get_scope(&sv)) {
+				cursor = scope_next_peak(sv.scope.level, cursor, ev->action == ACT_DIGIT_6 ? 1 : -1);
+				ui_dirty();
+			}
+			return true;
+		}
 		case ACT_NAV_UP:
 		case ACT_NAV_DOWN: {
 			int sp = span + (ev->action == ACT_NAV_UP ? 1 : -1);
@@ -212,6 +264,7 @@ static bool scope_key(const input_event_t *ev)
 static void scope_enter(void)
 {
 	cursor = SCOPE_CENTER;
+	scope_hist_clear(&hist);	// the sweeps before were of another visit
 	radio_req_scope((int8_t)span);
 }
 

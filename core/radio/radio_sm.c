@@ -923,8 +923,9 @@ static void bcast_tune(radio_sm_t *sm)
 // RDS station text (airband-and-broadcast.md 4.6; Tyler Kramer, 2026): from nothing on each new frequency (a tune, a
 // seek's steps), then the group the receiver decoded since the last poll, if any. A poll every 25 ms keeps up with
 // the 11.4 groups a second a station sends
-static void bcast_rds(radio_sm_t *sm, uint32_t khz, bool tuning)
+static void bcast_rds(radio_sm_t *sm, uint32_t khz, bool tuning, uint32_t now_ms)
 {
+	(void)now_ms;
 	if (khz != sm->rds_khz) {
 		bool had = sm->rds.shown.pi != 0 || sm->rds.shown.ps[0] != '\0' || sm->rds.shown.rt[0] != '\0';
 		rds_reset(&sm->rds);
@@ -938,18 +939,27 @@ static void bcast_rds(radio_sm_t *sm, uint32_t khz, bool tuning)
 	uint16_t pi = sm->rds.shown.pi;
 	if (rds_group(&sm->rds, g.blk, g.err_a, g.err_b) || sm->rds.shown.pi != pi)
 		changed(sm);
+#if CONFIG_RDS_CLOCK
+	// The clock from FM: each time confirmed (once a minute) sets the position service's clock, which keeps counting
+	// after the station is gone. Its second 0 is now: the station sends it as the minute starts
+	const rds_text_t *t = &sm->rds.shown;
+	if (t->ct_n != 0 && t->ct_n != sm->rds_ct_n)
+		position_set_rds_time(t->ct_mjd, t->ct_min, t->ct_off, now_ms);
+	sm->rds_ct_n = t->ct_n;
+#endif
 }
 #endif
 
 // The squelch and the meter on the broadcast receiver's signal strength; its volume follows the radio's
-static void bcast_status(radio_sm_t *sm, radio_status_t *st)
+static void bcast_status(radio_sm_t *sm, radio_status_t *st, uint32_t now_ms)
 {
+	(void)now_ms;
 	bcast_status_t bs;
 	bool got = sm->bcast_on && board.bcast->status(&bs);
 	uint8_t rssi = got ? bs.rssi : 0;
 	sm->view.bcast_khz = got ? bs.khz : 0;
 #if CONFIG_BCAST_RDS
-	bcast_rds(sm, got ? bs.khz : 0, got && bs.tuning);
+	bcast_rds(sm, got ? bs.khz : 0, got && bs.tuning, now_ms);
 #endif
 	st->rssi_dbm = (int16_t)(rssi + RADIO_BCAST_DBUV_DBM);
 	st->noise = radio_bcast_noise(rssi);
@@ -10227,7 +10237,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 #if CONFIG_BCAST_FM
 	if (sm->view.bcast && own_rx)
-		bcast_status(sm, &st);
+		bcast_status(sm, &st, now_ms);
 	else
 #endif
 	board.radio->status(&st);

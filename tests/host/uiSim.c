@@ -229,6 +229,8 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "band_scope", "theme:ferrite down ok 6 up ok" },
 	{ "band_scope_rx", "theme:ferrite down ok 6 up ok fmrx" },
 	{ "band_scope_dmr", "theme:ferrite ok 6 up ok" },
+	// The waterfall after 16 more sweeps: a signal that comes and goes, a burst, the cursor jumped to the strong one
+	{ "band_scope_waterfall", "theme:ferrite down ok 6 up ok sweep:16 6" },
 #endif
 #if CONFIG_BCAST_RDS
 	// RDS station text (Tyler Kramer, 2026): a station's name and radio text, and a long text that wraps
@@ -236,6 +238,10 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_rds_long", "theme:ferrite rds:99100,Q107,Q107_Toronto's_Classic_Rock_-_Up_next:_Rush,_Tom_Sawyer,_then_traffic_and_weather" },
 	// A ticker station (its name scrolls the song a word at a time): the text, steady, in the name's place
 	{ "home_rds_ticker", "theme:ferrite rds:94500,~Grande_O,Petal_By_Ariana_Grande_On_94.5_Virgin_Radio" },
+#endif
+#if CONFIG_RDS_CLOCK
+	// The clock in the status strip (Tyler Kramer, 2026): the time a station sent, local
+	{ "home_clock", "theme:ferrite rds:101100,CBC_R1,Now_playing:_The_Tragically_Hip_-_Bobcaygeon clock:1432" },
 #endif
 };
 
@@ -532,11 +538,15 @@ static const struct { const char *name; unsigned flags; } gallery_color[] = {
 	{ "band_scope", G_FERRITE },
 	{ "band_scope_rx", G_FERRITE },
 	{ "band_scope_dmr", G_FERRITE },
+	{ "band_scope_waterfall", G_FERRITE },
 #endif
 #if CONFIG_BCAST_RDS
 	{ "home_rds", G_FERRITE },
 	{ "home_rds_long", G_FERRITE },
 	{ "home_rds_ticker", G_FERRITE },
+#endif
+#if CONFIG_RDS_CLOCK
+	{ "home_clock", G_FERRITE },
 #endif
 	{ "home_dmr", G_COLORS | G_THEMES },	// the filled status bar (the default) in the color
 	{ "home_plain", G_COLOR | G_THEMES },	// the plain strip's state pills

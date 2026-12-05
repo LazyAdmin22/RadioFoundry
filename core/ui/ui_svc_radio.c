@@ -21,6 +21,9 @@
 #if CONFIG_POSITION
 #include "position/position.h"
 #endif
+#if CONFIG_RDS_CLOCK
+#include "hal_time.h"
+#endif
 #if CONFIG_DMR_PRIVACY
 #include "dmr/dmrPrivacy.h"
 #endif
@@ -315,6 +318,22 @@ uint8_t ui_svc_receivers(void)
 bool ui_svc_rds(rds_text_t *out)
 {
 	return radio_get_rds(out);
+}
+#endif
+
+#if CONFIG_RDS_CLOCK
+bool ui_svc_clock(uint16_t *minute, bool *utc)
+{
+	uint32_t date, hms;
+	if (!position_utc_fields(&date, &hms, hal_millis()))
+		return false;
+	int32_t m = (int32_t)(hms / 10000u * 60u + hms / 100u % 100u);
+	int16_t off;
+	*utc = !position_local_offset(&off);
+	if (!*utc)
+		m = ((m + off) % 1440 + 1440) % 1440;
+	*minute = (uint16_t)m;
+	return true;
 }
 #endif
 

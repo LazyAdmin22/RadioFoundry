@@ -71,8 +71,18 @@ uint8_t position_fix(position_fix_t *out, uint32_t now_ms);
 #if CONFIG_SATELLITE_TLE
 // For satellite prediction: use the selected source, falling back to an altitude-bearing fixed position
 uint8_t position_fix_for_satellite(position_fix_t *out, uint32_t now_ms);
-// Current date and UTC from a fresh GPS or host NMEA stream, independent of the selected coordinate source
+#endif
+#if CONFIG_SATELLITE_TLE || CONFIG_RDS_CLOCK
+// Current date and UTC from a fresh GPS or host NMEA stream, independent of the selected coordinate source; else the
+// last time an RDS station sent, counted forward (CONFIG_RDS_CLOCK)
 bool position_utc_fields(uint32_t *date_ddmmyy, uint32_t *utc_hms, uint32_t now_ms);
+#endif
+#if CONFIG_RDS_CLOCK
+// The clock from FM (Tyler Kramer, 2026): a time an RDS station sent (its UTC day as a Modified Julian Day, minute of
+// the day, local offset in half hours), at second 0 at now_ms. Kept until power off
+void position_set_rds_time(uint32_t mjd, uint16_t utc_min, int8_t off_half_hours, uint32_t now_ms);
+// The local time's offset from UTC in minutes, as an RDS station last sent it. False: none heard
+bool position_local_offset(int16_t *minutes);
 #endif
 // The same for a DMR report (LRRP), with the ambiguity setting applied; err_m the error estimate in meters, the blur
 // included

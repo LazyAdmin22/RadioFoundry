@@ -3,7 +3,7 @@
 // Copyright (c) 2026 Tyler Kramer
 // The band scope engine (core/radio/scope.c): the points around the channel, the settle before a reading, a whole sweep
 // and its time, the band's edges, the look on the channel between sweeps, the hold while the channel is busy, a point
-// the receiver can't read, and the level's range.
+// the receiver can't read, and the level's range. The jump to the next signal and the waterfall's rows.
 #include <stdio.h>
 #include <string.h>
 #include "radio/scope.h"
@@ -135,6 +135,80 @@ static void test_skip_and_range(void)
 	CHECK(scope_skip(&s, now) == SCOPE_ACT_HOME && s.phase == SCOPE_LOOK && s.sweeps == 1);
 }
 
+// Levels: the floor at -120, signals where given
+static void levels(int8_t lv[SCOPE_POINTS])
+{
+	for (int i = 0; i < SCOPE_POINTS; i++)
+		lv[i] = -120;
+}
+
+static void test_next_peak(void)
+{
+	int8_t lv[SCOPE_POINTS];
+	levels(lv);
+	CHECK(scope_floor(lv) == -120);
+	CHECK(scope_next_peak(lv, SCOPE_CENTER, 1) == SCOPE_CENTER);	// nothing: stays
+	CHECK(scope_next_peak(lv, SCOPE_CENTER, -1) == SCOPE_CENTER);
+
+	// A wide signal at 25..28, strongest at 27; a narrow one at 10; one only 9 dB up at 33 (not a signal)
+	lv[25] = -90; lv[26] = -80; lv[27] = -70; lv[28] = -95;
+	lv[10] = -100;
+	lv[33] = -111;
+	CHECK(scope_next_peak(lv, SCOPE_CENTER, 1) == 27);
+	CHECK(scope_next_peak(lv, 27, 1) == 27);	// on the last signal that way: stays
+	CHECK(scope_next_peak(lv, 25, 1) == 25);	// on its edge: past it there is none (33 is too weak): stays
+	CHECK(scope_next_peak(lv, 27, -1) == 10);	// off this one, to the next
+	CHECK(scope_next_peak(lv, SCOPE_CENTER, -1) == 10);
+	CHECK(scope_next_peak(lv, 10, -1) == 10);
+	CHECK(scope_next_peak(lv, 0, 1) == 10);
+
+	// Equal strongest points: the nearest one
+	lv[26] = -70;
+	CHECK(scope_next_peak(lv, SCOPE_CENTER, 1) == 26);
+	CHECK(scope_next_peak(lv, 40, -1) == 27);
+
+	// Points not read don't count, as a floor or a signal
+	levels(lv);
+	for (int i = 0; i < 5; i++)
+		lv[i] = SCOPE_NO_LEVEL;
+	lv[30] = -100;
+	CHECK(scope_floor(lv) == -120 && scope_next_peak(lv, 0, 1) == 30);
+	for (int i = 0; i < SCOPE_POINTS; i++)
+		lv[i] = SCOPE_NO_LEVEL;
+	CHECK(scope_floor(lv) == SCOPE_NO_LEVEL && scope_next_peak(lv, 3, 1) == 3);
+}
+
+static void test_hist(void)
+{
+	static scope_hist_t h;
+	scope_hist_clear(&h);
+	CHECK(scope_hist_row(&h, 0) == NULL);
+	scope_begin(&s, CENTER, 1, BAND_LO, BAND_HI, 0);
+	CHECK(!scope_hist_push(&h, &s));		// no whole sweep yet
+	for (uint32_t k = 1; k <= SCOPE_HIST + 3; k++) {
+		s.sweeps = k;
+		s.level[0] = (int8_t)-k;
+		CHECK(scope_hist_push(&h, &s));
+		CHECK(!scope_hist_push(&h, &s));	// the same sweep again
+	}
+	CHECK(h.n == SCOPE_HIST);
+	CHECK(scope_hist_row(&h, 0)[0] == -(SCOPE_HIST + 3));	// newest first
+	CHECK(scope_hist_row(&h, SCOPE_HIST - 1)[0] == -4);	// the oldest kept
+	CHECK(scope_hist_row(&h, SCOPE_HIST) == NULL);
+
+	// Another span: the old rows are of other frequencies
+	scope_begin(&s, CENTER, 2, BAND_LO, BAND_HI, 0);
+	s.sweeps = 1;
+	CHECK(scope_hist_push(&h, &s));
+	CHECK(h.n == 1 && scope_hist_row(&h, 1) == NULL);
+	// A restart on the same points (the screen left and opened again) counts from 1 again
+	scope_begin(&s, CENTER, 2, BAND_LO, BAND_HI, 0);
+	s.sweeps = 1;
+	CHECK(!scope_hist_push(&h, &s));	// looks like the sweep kept: the screen clears it on entry
+	scope_hist_clear(&h);
+	CHECK(scope_hist_push(&h, &s) && h.n == 1);
+}
+
 int main(void)
 {
 	test_points();
@@ -142,6 +216,8 @@ int main(void)
 	test_edges();
 	test_look_and_hold();
 	test_skip_and_range();
+	test_next_peak();
+	test_hist();
 	if (failures) {
 		printf("scopeTest: %d FAILED\n", failures);
 		return 1;

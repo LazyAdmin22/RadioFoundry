@@ -691,6 +691,21 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 			gps_icon(rx, ty + f->ascent - g->h, g, s->gps, sfg);
 		}
 #endif
+#if CONFIG_RDS_CLOCK
+		// The clock (Ferrite theme; Tyler Kramer, 2026): local time once an FM station has sent its offset, else UTC
+		// with a Z, nothing with no time known
+		if (ferrite() && s->clock_min >= 0) {
+			char hm[8];
+			sb_init(&b, hm, sizeof hm);
+			sb_u32(&b, (uint32_t)s->clock_min / 60u, 2);
+			sb_chr(&b, ':');
+			sb_u32(&b, (uint32_t)s->clock_min % 60u, 2);
+			if (s->clock_utc)
+				sb_chr(&b, 'Z');
+			rx -= gfx_text_width(f, hm) + f->w;
+			gfx_text(f, rx, ty, hm, sfg);
+		}
+#endif
 	}
 	// Icons one cell high, drawn from lines: an envelope with the unread count, a padlock while the keys are locked
 	int ih = f->ascent - 2 < 5 ? 5 : f->ascent - 2, iy = ty + f->ascent - ih;

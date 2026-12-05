@@ -15,6 +15,9 @@
 #include "sim/dmr_sim_modem.h"
 #include "settings/settings.h"
 #include "codeplug/codeplug_kv.h"	// the settings area fakes
+#if CONFIG_RDS_CLOCK
+#include "position/position.h"	// the clock from FM
+#endif
 
 static int failures;
 static int checks;
@@ -726,6 +729,42 @@ static void test_bcast_rds(void)
 }
 #endif
 
+#if CONFIG_RDS_CLOCK
+// The clock from FM (Tyler Kramer, 2026): two clock groups a minute apart set the position service's time, which keeps
+// counting after the station is gone
+static void test_bcast_clock(void)
+{
+	start();
+	req(RREQ_ZONE_POS, 6);	// WXYZ 101.100
+	run(50);
+	uint32_t date, hms;
+	CHECK(!position_utc_fields(&date, &hms, now));
+	// MJD 61013 (2025-12-04), 19:32 then 19:33 UTC, 5 hours behind
+	for (int i = 0; i < 2; i++) {
+		unsigned minute = 32u + (unsigned)i;
+		bc.rds[i][0] = 0x1234;
+		bc.rds[i][1] = (uint16_t)(0x4000u | (61013u >> 15));
+		bc.rds[i][2] = (uint16_t)(((61013u & 0x7FFFu) << 1) | (19u >> 4));
+		bc.rds[i][3] = (uint16_t)(((19u & 0xFu) << 12) | (minute << 6) | 0x20u | 10u);
+	}
+	bc.rds_n = 1;		// the first alone: no time yet
+	bc.rds_at = 0;
+	run(100);
+	CHECK(sm.rds.shown.ct_n == 0 && !position_utc_fields(&date, &hms, now));
+	bc.rds_n = 2;		// the next minute's
+	run(100);
+	CHECK(sm.rds.shown.ct_n == 1);
+	CHECK(position_utc_fields(&date, &hms, now) && date == 41225u && hms == 193300u);
+	int16_t off;
+	CHECK(position_local_offset(&off) && off == -300);
+
+	// Off the broadcast band: the clock keeps counting
+	req(RREQ_ZONE_POS, 2);
+	run(5000);
+	CHECK(position_utc_fields(&date, &hms, now) && hms >= 193304u && hms <= 193306u);
+}
+#endif
+
 int main(void)
 {
 	test_helpers();
@@ -740,6 +779,9 @@ int main(void)
 	test_bcast_vfo();
 #if CONFIG_BCAST_RDS
 	test_bcast_rds();
+#endif
+#if CONFIG_RDS_CLOCK
+	test_bcast_clock();
 #endif
 	printf("# radioListenBandsTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;

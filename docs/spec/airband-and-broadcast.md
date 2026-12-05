@@ -179,6 +179,22 @@ broadcast plays, so the two never ask for the speaker at once (hal_bcast.h `audi
 | Screen | Home with the Ferrite theme: the name in the medium font, the text word-wrapped under it, in the activity area under the channel card. On a ticker, the radio text alone in the name's place and font, up to four lines, instead of the scrolling words; nothing until the text has come. Not while PTT's refusal has that area. The other themes show nothing more |
 | Host side | `radio_get_rds()` (a copy under the view lock), `ui_svc_rds()`; the debug link's `rds` section ([debuglink.md](debuglink.md)) |
 
+### 4.7 The clock from FM
+
+`CONFIG_RDS_CLOCK` (Tyler Kramer, 2026). Many stations send the time once a minute, at the minute's start, in group
+4A. The decoder (`rds.c`) reads it; the position service keeps it, so the time stays after the station is gone.
+
+| Item | Behavior |
+|---|---|
+| Fields | the UTC day as a Modified Julian Day in B b1:0 and C b15:1; the UTC hour in C b0 and D b15:12; the minute in D b11:6; the local offset's sign in D b5 (1 = behind UTC) and its half hours in D b4:0 |
+| Range | hour 0-23, minute 0-59, offset at most 14 hours; anything else is dropped |
+| Confirmed | the RDA5807M reports no errors for blocks C and D, so a time counts only when it is the minute after the group before it with the same offset: about two minutes on a station. Each minute after that confirms again (`ct_n` counts them) |
+| Kept | each confirmed time goes to `position_set_rds_time()`, second 0 at that poll, and is counted forward with the tick until power off. `position_utc_fields()` gives a fresh GPS or host time first, then this one, so the satellite passes use it too. `position_local_offset()` gives the station's offset |
+| Start over | as the text (4.6): a new frequency or station clears the decoder's candidate; the position service keeps its last time |
+| Screen | the status strip with the Ferrite theme: local `hh:mm` once a station has sent its offset, UTC with a `Z` from a GPS alone, nothing without a time. The UI reads it once a second (`ui_svc_clock()`) |
+| Limit | a station that sends a wrong time passes the check; the two-minute agreement only catches broken groups |
+| Host side | the debug link's `rds` section: `rds.ct_n rds.ct_mjd rds.ct_min rds.ct_off` |
+
 ## 5. Build switches
 
 | Switch | Default | Covers |
@@ -186,6 +202,7 @@ broadcast plays, so the two never ask for the speaker at once (hal_bcast.h `audi
 | `CONFIG_AM_RX` | on with FM; off where the receiver has no AM | `radio_am.c` in the radio core, the 8.33 kHz VFO step; needs FM |
 | `CONFIG_BCAST_FM` | on; off where there is no broadcast receiver | `radio_bcast.c` in the radio core, the board's tuner glue, the step setting |
 | `CONFIG_BCAST_RDS` | = `BCAST_FM` | RDS station text (4.6): `rds.c`, the receiver's RDS decoder on, Home's name and text; needs `BCAST_FM` |
+| `CONFIG_RDS_CLOCK` | = `BCAST_RDS` | the clock from FM (4.7): the position service's RDS time, the status strip's clock; needs `BCAST_RDS`, builds the position service |
 
 The board must also set the capability bits; without them the code does nothing at run time. Per-board defaults:
 [feature-matrix.md](../feature-matrix.md).
@@ -194,9 +211,10 @@ The board must also set the capability bits; without them the code does nothing 
 
 | Test | Covers |
 |---|---|
-| `tests/host/radioListenBandsTest.c` | AM and broadcast channels and VFO, TX refusal, squelch, the steps, a dead receiver, RDS groups into the name and a new frequency starting it over |
-| `tests/host/rdsTest.c` | the RDS decoder (4.6): name, radio text 2A and 2B, confirmation by repetition, errors, a new message, a new station, characters |
+| `tests/host/radioListenBandsTest.c` | AM and broadcast channels and VFO, TX refusal, squelch, the steps, a dead receiver, RDS groups into the name and a new frequency starting it over, two clock groups setting the position service's time |
+| `tests/host/rdsTest.c` | the RDS decoder (4.6, 4.7): name, radio text 2A and 2B, confirmation by repetition, errors, a new message, a new station, characters, the clock's fields and its two-minute confirmation |
+| `tests/host/positionClockTest.c` | the RDS time in the position service (4.7): counted forward, a new day, month ends, leap years, the tick's wrap |
 | `tests/host/rda5807mTest.c` | the driver against a register model, including RDS_EN, RDSR, the error levels and E blocks |
 | `tests/host/fd6818Test.c` | the AF output word for AM and back to FM |
-| `tests/host/uiFlowTest.c` | the FM broadcast step row on a radio with the receiver; AM in dual watch (a VFO and a channel pane, the signal line); RDS name and text on Ferrite Home |
+| `tests/host/uiFlowTest.c` | the FM broadcast step row on a radio with the receiver; AM in dual watch (a VFO and a channel pane, the signal line); RDS name and text on Ferrite Home; the strip's clock |
 | `tests/hil/test_listen_bands.py` | the VFO at 118.0 MHz gives `am=1`; at 100.1 MHz `bcast=1` and `bcast_fault=0`. Nothing keys |

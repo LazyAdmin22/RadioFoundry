@@ -293,6 +293,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `AM_RX` | ● | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ✕ |
 | `BCAST_FM` | ● | ✕ | ● | … | ✕ | ✕ | ✕ | ✕ |
 | `BCAST_RDS` | ● | ✕ | ● | … | ✕ | ✕ | ✕ | ✕ |
+| `RDS_CLOCK` | ● | ✕ | ● | … | ✕ | ✕ | ✕ | ✕ |
 | `APRS` | ● | ● | ● | ● | ● | ● | ● | ● |
 | `APRS_AFSK` | ● | ● | ● | ● | ● | ● | ● | ● |
 | `APRS_DMR` | ● | ● | ● | ● | ● | ● | ● | ● |
@@ -330,6 +331,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Air band AM receive (108-137 MHz) | `AM_RX` | 408* | — | Needs a receiver that does AM |
 | Broadcast FM receiver | `BCAST_FM` | ~0* | — | Needs a second receiver chip (DM-32's RDA5807M); glue not written yet |
 | RDS station text: the station's name and radio text on Home (the Ferrite theme) | `BCAST_RDS` | — | — | Needs `BCAST_FM`. Not measured; about 1.5 KB of flash on the DM-32UV (estimate) |
+| The clock from FM: the time an RDS station sends, kept by the position service and shown in the status strip (the Ferrite theme) | `RDS_CLOCK` | — | — | Needs `BCAST_RDS`; builds the position service. Not measured; under 1 KB of flash on the DM-32UV (estimate) |
 | Receive past the rated bands, Settings > Advanced | `RX_EXT` | 560 | — | Receive only, FM, off by default; ranges from each receiver chip's documents. MD-380: no receiver range in its chip documents |
 | DMR Tier II voice (modem, call stack, AMBE FEC, vocoder) | `DMR` | 377,332 | 275,716 | Includes every DMR feature and everything on IP over DMR |
 | P25 Phase 1 conventional: the air interface (framer, soft modem, shared FEC), the engine, the P25 channel mode and the full-rate voice decoder on the MBE core | `P25` | 40,588 | 24,640* | Needs a board with an air interface provider (`board.air`); without one nothing runs ([air-interface.md](spec/air-interface.md)). Off on the MD-380 until receive is written ([hardware-md380.md](spec/hardware-md380.md) 4.11). Receive and transmit checked on air against the SDR bench on the DM-32UV and the DM-1701, receive, zone scan and dual watch on the MD-9600; the VFO's mode tile, the debug link or a stored P25 channel sets it ([p25.md](spec/p25.md)). RAM: 6,640 B on the DM-1701, 424 B on the MD-380 |
@@ -360,7 +362,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Key assignment (Settings > Keys, codeplug) | `KEY_ASSIGN` | 2,468 | 2,224 | Up to 9 keys |
 | Scan, band scan, dual watch, nuisance delete | `SCAN` | 25,640 | 24,204 |  |
 | Dual watch: A and B in any zone or the VFO, PTT on the selected one, its screens, talk back | `DUAL_WATCH` | 20,876 | 20,640 | Needs `SCAN`. Without it, only the debug link's dual watch (two channels of one zone). |
-| Band scope: the level around the channel as bars, back on the channel between sweeps (Tools, the Ferrite theme) | `BAND_SCOPE` | — | — | Needs `SCAN`, `FM` and `UI_COLOR`. Not measured on the ARM radios yet; on the DM-32UV about 5-6 KB of flash (estimate) |
+| Band scope: the level around the channel as bars and a waterfall of the sweeps before, back on the channel between sweeps, 4 / 6 jump to the next signal (Tools, the Ferrite theme) | `BAND_SCOPE` | — | — | Needs `SCAN`, `FM` and `UI_COLOR`. Not measured on the ARM radios yet; on the DM-32UV about 6-7 KB of flash and 0.7 KB of RAM (estimate) |
 | Beeps and alert tones | `BEEP` | 8,036 | 2,700 |  |
 | Signaling tone chains (Settings > Signaling tones) | `SIG_TONES` | 5,340 | 5,748* | Needs `BEEP` |
 | Vibration alerts (Settings > Sound > Vibrate) | `VIBRATE` | 520* | — | Needs a vibration motor (`hal_power_t.vibrate`): none of these radios has one RadioFoundry drives. On for the DM-1801 Pro. Measured with `CONFIG_SNMP=n`; 236 B with LTO |

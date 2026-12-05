@@ -165,6 +165,11 @@ bool ui_svc_vfo_get(uint8_t index, channel_t *out);
 // RDS station text on the broadcast frequency playing (radio_get_rds; Tyler Kramer, 2026). False: nothing heard
 bool ui_svc_rds(rds_text_t *out);
 #endif
+#if CONFIG_RDS_CLOCK
+// The time for the status strip (the position service's: GPS, else the last an FM station sent; Tyler Kramer, 2026):
+// the minute of the day, local when an FM station has sent its offset (utc false), else UTC. False: no time known
+bool ui_svc_clock(uint16_t *minute, bool *utc);
+#endif
 
 // --- DMR repeater roaming (the radio core, docs/spec/dmr-roaming.md). Its state is radio_view_t.roam ---
 bool ui_svc_roam(uint8_t cmd);			// radio_roam_cmd_t: zone on / off, roam now, lock / unlock

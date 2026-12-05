@@ -206,3 +206,19 @@ marked with an arrow.
 [Design and layouts for every display](../ux/dual-watch.md)
 
 The radio core can also scan a VFO range set by two frequencies. There is no menu item for that yet.
+
+## Band scope
+
+With the Ferrite theme, Tools > Band scope shows the signals around your FM channel. Each bar is one frequency; the
+channel is in the middle, under a dashed line. Under the bars, a waterfall shows the last 16 sweeps, the newest on
+top, so you see a signal that comes and goes. Green is a signal, amber a strong one.
+
+| Key | Does |
+|---|---|
+| Left / Right, the knob | move the cursor one frequency |
+| 4 / 6 | jump the cursor to the next signal left / right |
+| Up / Down | widen or narrow the span |
+| OK | open the VFO on the cursor's frequency |
+| Back | leave the band scope |
+
+A call on your channel pauses the sweep so you hear it. The scope works on FM channels only.

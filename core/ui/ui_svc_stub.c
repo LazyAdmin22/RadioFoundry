@@ -75,6 +75,9 @@ WEAK uint8_t ui_svc_receivers(void) { return 1; }
 #if CONFIG_BCAST_RDS
 WEAK bool ui_svc_rds(rds_text_t *out) { memset(out, 0, sizeof(*out)); return false; }
 #endif
+#if CONFIG_RDS_CLOCK
+WEAK bool ui_svc_clock(uint16_t *minute, bool *utc) { (void)minute; (void)utc; return false; }
+#endif
 WEAK bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out) { (void)pane; (void)out; return false; }
 WEAK void ui_svc_beep(uint8_t beep) { (void)beep; }
 WEAK void ui_svc_vibrate(uint8_t vibe) { (void)vibe; }

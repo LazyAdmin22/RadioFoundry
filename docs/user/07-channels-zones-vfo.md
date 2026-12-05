@@ -468,6 +468,11 @@ under the channel card. They appear a few seconds after you tune in, once the ra
 clear when you tune elsewhere. A weak station may show its name only, or nothing. Some stations scroll the song a word
 at a time through their name: after a few words the radio shows the station's full text in the name's place instead, and nothing until that text has come.
 
+Many stations also send the time. With the Ferrite theme, the radio shows it in the status strip, next to the
+battery, about two minutes after you tune in. The radio keeps the time after you leave the station, until you switch
+it off. It is local time when the station sends its time zone, which most do. A time from the GPS alone shows UTC,
+marked `Z`. If a station sends a wrong time, the radio shows that too.
+
 ## Channels the radio can't use
 
 Channels outside the radio's bands don't transmit ("Outside ..."). Receive-only channels show "RX only" as the talk

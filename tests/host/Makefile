@@ -327,6 +327,13 @@ TESTS   += rdsTest
 rdsTest: rdsTest.c $(CORE)/radio/rds.c $(CORE)/radio/rds.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ rdsTest.c $(CORE)/radio/rds.c
 
+# The clock from FM in the position service (CONFIG_RDS_CLOCK; Tyler Kramer, 2026): an RDS time counted forward, the
+# only time source in this build
+TESTS   += positionClockTest
+positionClockTest: positionClockTest.c $(POSLIB) $(wildcard $(CORE)/position/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_GPS=0 -DCONFIG_APRS=0 -DCONFIG_BCAST_RDS=1 -DCONFIG_RDS_CLOCK=1 \
+		-DCONFIG_SATELLITE_TLE=0 -o $@ positionClockTest.c $(POSLIB)
+
 # With the DMR call stack, the AMBE voice glue and the simulated modem behind board.dmr
 RFEAT   := $(CORE)/radio/scan.c $(CORE)/radio/scope.c $(CORE)/radio/rds.c $(CORE)/radio/beep.c $(CORE)/radio/spk_aux.c $(CORE)/radio/sigtone.c $(CORE)/radio/battery.c $(CORE)/radio/roam.c $(CORE)/radio/radio_am.c $(CORE)/radio/radio_bcast.c \
            $(CORE)/radio/vibe.c $(CORE)/radio/mic_gain.c $(CORE)/radio/ref_trim.c $(CORE)/radio/pa_keyup.c $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_shift.c \
@@ -534,10 +541,11 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: scopeTest rdsTest radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest miclevelTest resampleTest \
+run-core: scopeTest rdsTest positionClockTest radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest miclevelTest resampleTest \
           rx2LinkTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest
 	./scopeTest
 	./rdsTest
+	./positionClockTest
 	./aprsRadioTest
 	./radioCoreTest
 	./radioCoreTestNoVfoDmr

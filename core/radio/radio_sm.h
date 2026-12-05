@@ -356,6 +356,9 @@ typedef struct {
 #if CONFIG_BCAST_RDS
 	rds_t rds;			// RDS station text (Tyler Kramer, 2026): radio_get_rds's copy is of rds.shown
 	uint32_t rds_khz;		// the frequency it was heard on, 0 = none
+#if CONFIG_RDS_CLOCK
+	uint8_t rds_ct_n;		// rds.shown.ct_n last handed to the position service's clock
+#endif
 #endif
 	int8_t green_out;
 	int8_t red_out;

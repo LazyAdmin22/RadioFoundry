@@ -13,6 +13,9 @@
 //   rds:<khz>,<name>,<text>  a broadcast station plays on khz with that RDS name and radio text ('_' a space, either
 //                       may be empty; the Ferrite theme shows them). A name starting with ~ is a ticker's word
 //                       (rds_text_t.ps_scrolls)
+//   sweep:<n>           the band scope sweeps n more times, a frame each (the waterfall fills)
+//   clock:<hhmm>[z]     the radio knows the time: local hh:mm, or UTC with z (the Ferrite strip shows it); clock:-
+//                       forgets it
 //   mondown ... monup   the monitor key held (FM: the squelch held open)
 //   datatx / dataend    DMR data goes out without PTT (ARS, SMS, IP): the view says TX; it ends
 //   aprstx / aprsend    an APRS RF beacon keys the transmitter / returns to the selected channel
@@ -1545,8 +1548,23 @@ void radio_req_vfo_set(uint32_t hz)
 }
 #if CONFIG_BAND_SCOPE
 // The band scope (Tyler Kramer, 2026): a sweep done at once, the same made-up levels every time (a strong signal three
-// steps up, a weaker one nine down, the rest noise), held by the channel while it receives; refused off FM
+// steps up, a weaker one nine down, the rest noise), held by the channel while it receives; refused off FM. The
+// sweep:<n> token runs n more, the weaker signal on two of three, a burst twelve steps up on a few, the noise moving
 static radio_scope_view_t sim_scope;
+
+static void sim_scope_levels(scope_t *s, uint32_t k)
+{
+	for (int i = 0; i < SCOPE_POINTS; i++) {
+		int d = i - (SCOPE_CENTER + 3), e = i - (SCOPE_CENTER - 9), f = i - (SCOPE_CENTER + 12);
+		int lv = -124 + (int)((uint32_t)i * 7u + k * 3u) % 5 - 2;
+		lv = d == 0 ? -60 : d == 1 || d == -1 ? -76 : d == 2 || d == -2 ? -97 : lv;
+		if (k % 3u != 1u)
+			lv = e == 0 ? -90 : e == 1 || e == -1 ? -106 : lv;
+		if (k >= 6u && k <= 10u && (f == 0 || f == 1))
+			lv = f == 0 ? -84 : -102;
+		s->level[i] = (int8_t)lv;
+	}
+}
 
 void radio_req_scope(int8_t span)
 {
@@ -1557,13 +1575,7 @@ void radio_req_scope(int8_t span)
 		sim_scope.why = view.ch.mode != RADIO_MODE_FM ? RSCOPE_WHY_NOT_FM : RSCOPE_WHY_SCAN;
 	} else if (span >= 0) {
 		scope_begin(s, view.ch.rx_hz, (uint8_t)span, 0u, UINT32_MAX, 0u);
-		for (int i = 0; i < SCOPE_POINTS; i++) {
-			int d = i - (SCOPE_CENTER + 3), e = i - (SCOPE_CENTER - 9);
-			int lv = -124 + (i * 7) % 5 - 2;
-			lv = d == 0 ? -60 : d == 1 || d == -1 ? -76 : d == 2 || d == -2 ? -97 : lv;
-			lv = e == 0 ? -90 : e == 1 || e == -1 ? -106 : lv;
-			s->level[i] = (int8_t)lv;
-		}
+		sim_scope_levels(s, 0);
 		s->phase = SCOPE_LOOK;
 		s->sweeps = 3;
 		s->sweep_ms = 1050;
@@ -2139,6 +2151,20 @@ bool ui_svc_rds(rds_text_t *out)
 {
 	*out = sim_rds;
 	return view.bcast && (sim_rds.ps[0] != '\0' || sim_rds.rt[0] != '\0');
+}
+#endif
+#if CONFIG_RDS_CLOCK
+// The clock (Tyler Kramer, 2026): what the clock: token set, until the next reset
+static int16_t sim_clock_min = -1;
+static bool sim_clock_utc;
+
+bool ui_svc_clock(uint16_t *minute, bool *utc)
+{
+	if (sim_clock_min < 0)
+		return false;
+	*minute = (uint16_t)sim_clock_min;
+	*utc = sim_clock_utc;
+	return true;
 }
 #endif
 
@@ -2794,6 +2820,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	bcast_rx = false;
 #if CONFIG_BCAST_RDS
 	memset(&sim_rds, 0, sizeof sim_rds);
+#endif
+#if CONFIG_RDS_CLOCK
+	sim_clock_min = -1;
+	sim_clock_utc = false;
 #endif
 	p25_radio = false;
 	nxdn_radio = false;
@@ -3965,6 +3995,37 @@ static bool run_token(char *t, char *err, size_t len)
 		view.rssi_dbm = -52;
 		changed();
 		advance(200);	// Home redraws over more than one tick: the checks see all of it
+		return true;
+	}
+#endif
+#if CONFIG_RDS_CLOCK
+	if (strcmp(t, "clock") == 0 && arg != NULL) {	// the radio knows the time (Tyler Kramer, 2026)
+		if (strcmp(arg, "-") == 0) {
+			sim_clock_min = -1;
+		} else {
+			char *p;
+			unsigned hhmm = (unsigned)strtoul(arg, &p, 10);
+			if (p - arg != 4 || hhmm / 100u > 23u || hhmm % 100u > 59u || (*p != '\0' && strcmp(p, "z") != 0)) {
+				snprintf(err, len, "bad clock");
+				return false;
+			}
+			sim_clock_min = (int16_t)(hhmm / 100u * 60u + hhmm % 100u);
+			sim_clock_utc = *p == 'z';
+		}
+		advance(1200);	// the UI reads the time once a second
+		return true;
+	}
+#endif
+#if CONFIG_BAND_SCOPE
+	if (strcmp(t, "sweep") == 0 && arg != NULL) {	// the band scope sweeps n more times (Tyler Kramer, 2026)
+		int n = atoi(arg);
+		for (int i = 0; i < n && scope_on(&sim_scope.scope); i++) {
+			scope_t *s = &sim_scope.scope;
+			s->sweeps++;
+			sim_scope_levels(s, s->sweeps);
+			changed();
+			advance(TICK_MS * 2);	// a frame for each: the screen keeps each sweep's row
+		}
 		return true;
 	}
 #endif

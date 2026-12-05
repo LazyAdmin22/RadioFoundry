@@ -258,6 +258,9 @@ void debuglink_view_rds(dl_text_t *t)
 	(void)radio_get_rds(&r);
 	dl_text(t, "rds.built=1\nrds.pi=%u\nrds.groups=%u\nrds.bad=%u\nrds.ps=%s\nrds.rt=%s\nrds.ps_scrolls=%u\n", r.pi,
 		r.groups, r.bad, r.ps, r.rt, r.ps_scrolls);
+	// The station's clock (group 4A): times confirmed, the last one's day, UTC minute and offset in half hours
+	dl_text(t, "rds.ct_n=%u\nrds.ct_mjd=%u\nrds.ct_min=%u\nrds.ct_off=%d\n", r.ct_n, (unsigned)r.ct_mjd, r.ct_min,
+		r.ct_off);
 #else
 	dl_text(t, "rds.built=0\n");
 #endif

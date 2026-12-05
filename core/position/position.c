@@ -36,6 +36,16 @@ static struct {
 	nmea_sky_t sky;		// the satellites (GSV, GSA) for the GPS screen
 #endif
 #endif
+#if CONFIG_RDS_CLOCK
+	// The clock from FM (Tyler Kramer, 2026): the last time an RDS station sent, counted forward from rds_ms with the
+	// tick until power off
+	bool rds_set;
+	uint32_t rds_mjd;	// its UTC day (Modified Julian Day) ...
+	uint16_t rds_min;	// ... and minute, at second 0 ...
+	uint32_t rds_ms;	// ... when it came
+	bool off_set;		// the local offset an RDS station sent, kept with the time
+	int16_t off_min;
+#endif
 } p;
 
 #if CONFIG_GPS || CONFIG_POSITION_HOST
@@ -246,6 +256,61 @@ uint8_t position_fix_for_satellite(position_fix_t *out, uint32_t now_ms)
 	return src;
 }
 
+#endif
+
+#if CONFIG_RDS_CLOCK
+void position_set_rds_time(uint32_t mjd, uint16_t utc_min, int8_t off_half_hours, uint32_t now_ms)
+{
+	LOCK();
+	p.rds_set = true;
+	p.rds_mjd = mjd;
+	p.rds_min = utc_min;
+	p.rds_ms = now_ms;
+	p.off_set = true;
+	p.off_min = (int16_t)(off_half_hours * 30);
+	UNLOCK();
+}
+
+// A Modified Julian Day as ddmmyy (the civil calendar from a day count: days since 2000-03-01, 400-year eras, years
+// starting in March so the leap day ends one)
+static uint32_t mjd_ddmmyy(uint32_t mjd)
+{
+	int32_t z = (int32_t)mjd - 51604;		// MJD 51604 = 2000-03-01
+	int32_t era = (z >= 0 ? z : z - 146096) / 146097;
+	int32_t doe = z - era * 146097;			// day of the era, 0 .. 146096
+	int32_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+	int32_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+	int32_t mp = (5 * doy + 2) / 153;		// March = 0
+	int32_t d = doy - (153 * mp + 2) / 5 + 1;
+	int32_t m = mp < 10 ? mp + 3 : mp - 9;
+	int32_t y = 2000 + yoe + era * 400 + (m <= 2);
+	return (uint32_t)d * 10000u + (uint32_t)m * 100u + (uint32_t)(y % 100);
+}
+
+// The RDS time now, under the lock
+static bool rds_now(uint32_t *date_ddmmyy, uint32_t *utc_hms, uint32_t now_ms)
+{
+	if (!p.rds_set)
+		return false;
+	uint32_t s = (now_ms - p.rds_ms) / 1000u + (uint32_t)p.rds_min * 60u;
+	uint32_t mjd = p.rds_mjd + s / 86400u;
+	s %= 86400u;
+	*date_ddmmyy = mjd_ddmmyy(mjd);
+	*utc_hms = s / 3600u * 10000u + s / 60u % 60u * 100u + s % 60u;
+	return true;
+}
+
+bool position_local_offset(int16_t *minutes)
+{
+	LOCK();
+	bool ok = p.off_set;
+	*minutes = p.off_min;
+	UNLOCK();
+	return ok;
+}
+#endif
+
+#if CONFIG_SATELLITE_TLE || CONFIG_RDS_CLOCK
 bool position_utc_fields(uint32_t *date_ddmmyy, uint32_t *utc_hms, uint32_t now_ms)
 {
 	if (date_ddmmyy == NULL || utc_hms == NULL)
@@ -267,6 +332,12 @@ bool position_utc_fields(uint32_t *date_ddmmyy, uint32_t *utc_hms, uint32_t now_
 	    (int32_t)(now_ms - p.host.utc_time_ms) < (int32_t)POSITION_STALE_MS) {
 		*date_ddmmyy = p.host.f.date;
 		*utc_hms = p.host.f.utc_hms;
+		UNLOCK();
+		return true;
+	}
+#endif
+#if CONFIG_RDS_CLOCK
+	if (rds_now(date_ddmmyy, utc_hms, now_ms)) {
 		UNLOCK();
 		return true;
 	}

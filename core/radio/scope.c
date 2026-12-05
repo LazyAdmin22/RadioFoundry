@@ -121,4 +121,66 @@ void scope_hold(scope_t *s, uint32_t now_ms)
 	s->heard_ms = now_ms;
 }
 
+int8_t scope_floor(const int8_t level[SCOPE_POINTS])
+{
+	int8_t q = SCOPE_NO_LEVEL;
+	for (int i = 0; i < SCOPE_POINTS; i++)
+		if (level[i] != SCOPE_NO_LEVEL && (q == SCOPE_NO_LEVEL || level[i] < q))
+			q = level[i];
+	return q;
+}
+
+static bool is_signal(const int8_t level[SCOPE_POINTS], int i, int8_t floor_db)
+{
+	return level[i] != SCOPE_NO_LEVEL && level[i] >= floor_db + SCOPE_SIGNAL_DB;
+}
+
+uint8_t scope_next_peak(const int8_t level[SCOPE_POINTS], uint8_t from, int dir)
+{
+	int8_t q = scope_floor(level);
+	if (q == SCOPE_NO_LEVEL || from >= SCOPE_POINTS || dir == 0)
+		return from;
+	int d = dir > 0 ? 1 : -1;
+	int i = from;
+	while (i >= 0 && i < SCOPE_POINTS && is_signal(level, i, q))
+		i += d;		// off the signal the cursor is on
+	while (i >= 0 && i < SCOPE_POINTS && !is_signal(level, i, q))
+		i += d;		// to the next one
+	if (i < 0 || i >= SCOPE_POINTS)
+		return from;
+	int best = i;
+	for (; i >= 0 && i < SCOPE_POINTS && is_signal(level, i, q); i += d)
+		if (level[i] > level[best])
+			best = i;	// its strongest point, the nearest of equals
+	return (uint8_t)best;
+}
+
+void scope_hist_clear(scope_hist_t *h)
+{
+	memset(h, 0, sizeof(*h));
+}
+
+bool scope_hist_push(scope_hist_t *h, const scope_t *s)
+{
+	if (s->sweeps == 0 || (h->n != 0 && s->sweeps == h->sweeps))
+		return false;
+	if (h->n != 0 && (s->center_hz != h->center_hz || s->step_hz != h->step_hz))
+		scope_hist_clear(h);
+	h->head = h->n == 0 ? 0 : (uint8_t)((h->head + 1u) % SCOPE_HIST);
+	memcpy(h->row[h->head], s->level, SCOPE_POINTS);
+	if (h->n < SCOPE_HIST)
+		h->n++;
+	h->sweeps = s->sweeps;
+	h->center_hz = s->center_hz;
+	h->step_hz = s->step_hz;
+	return true;
+}
+
+const int8_t *scope_hist_row(const scope_hist_t *h, uint8_t age)
+{
+	if (age >= h->n)
+		return NULL;
+	return h->row[(h->head + SCOPE_HIST - age) % SCOPE_HIST];
+}
+
 #endif

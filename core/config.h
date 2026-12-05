@@ -324,6 +324,9 @@
 #ifndef CONFIG_BCAST_RDS
 #define CONFIG_BCAST_RDS		CONFIG_BCAST_FM
 #endif
+#ifndef CONFIG_RDS_CLOCK
+#define CONFIG_RDS_CLOCK		CONFIG_BCAST_RDS
+#endif
 #ifndef CONFIG_RX_EXT
 #define CONFIG_RX_EXT			1
 #endif
@@ -442,7 +445,13 @@
 // The position service (core/position): the board GPS, a host's NMEA, the fixed position. Built for the GPS and for
 // everything that reports our position (DMR GPS Info, LRRP, APRS), so each works without the others
 #ifndef CONFIG_POSITION
-#define CONFIG_POSITION			(CONFIG_GPS || CONFIG_APRS || CONFIG_DMR_LRRP || CONFIG_DMR_GPS)
+#define CONFIG_POSITION			(CONFIG_GPS || CONFIG_APRS || CONFIG_DMR_LRRP || CONFIG_DMR_GPS || CONFIG_RDS_CLOCK)
+#endif
+// The clock from FM keeps its time in the position service: off in a build that leaves the service out by name (a
+// host test). The build system's CONFIG_POSITION always counts RDS_CLOCK in
+#if CONFIG_RDS_CLOCK && !CONFIG_POSITION
+#undef CONFIG_RDS_CLOCK
+#define CONFIG_RDS_CLOCK		0
 #endif
 // ... and its host source: NMEA from a computer comes in through APRS's host link and debug link command only
 #define CONFIG_POSITION_HOST		CONFIG_APRS
@@ -592,6 +601,9 @@
 #endif
 #if CONFIG_BCAST_RDS && !CONFIG_BCAST_FM
 #error "CONFIG_BCAST_RDS needs CONFIG_BCAST_FM"
+#endif
+#if CONFIG_RDS_CLOCK && !CONFIG_BCAST_RDS
+#error "CONFIG_RDS_CLOCK needs CONFIG_BCAST_RDS"
 #endif
 #if CONFIG_BAND_SCOPE && !(CONFIG_SCAN && CONFIG_FM && CONFIG_UI_COLOR)
 #error "CONFIG_BAND_SCOPE needs CONFIG_SCAN, CONFIG_FM and CONFIG_UI_COLOR"

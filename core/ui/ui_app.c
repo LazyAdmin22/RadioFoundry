@@ -1966,6 +1966,9 @@ void ui_app_init(void)
 #endif
 	memset(&ui_st, 0, sizeof ui_st);
 	ui_st.volbar = -1;
+#if CONFIG_RDS_CLOCK
+	ui_st.clock_min = -1;
+#endif
 #if CONFIG_VOLUME_BAR
 	knob_seen = -1;
 #endif
@@ -2683,6 +2686,21 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 			      ui_svc_position(&p) && p.fix ? UI_GPS_FIX : UI_GPS_SEARCH;
 		if (gps != ui_st.gps) {
 			ui_st.gps = gps;
+			dirty = true;
+		}
+	}
+#endif
+#if CONFIG_RDS_CLOCK
+	// The status strip's clock, once a second: a redraw when its minute changes, or a time comes or goes
+	static uint32_t clock_checked;
+	if (now - clock_checked >= 1000u || clock_checked == 0) {
+		clock_checked = now;
+		uint16_t m;
+		bool utc = false;
+		int16_t cm = ui_svc_clock(&m, &utc) ? (int16_t)m : -1;
+		if (cm != ui_st.clock_min || utc != ui_st.clock_utc) {
+			ui_st.clock_min = cm;
+			ui_st.clock_utc = utc;
 			dirty = true;
 		}
 	}

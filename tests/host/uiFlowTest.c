@@ -1590,7 +1590,7 @@ static const flow_t flows_s[] = {
 #if CONFIG_BAND_SCOPE
 // The band scope (Tyler Kramer, 2026), on the 240 px class the Ferrite layout exists in: in Tools last with the
 // theme only; it opens on an FM channel (Valley rpt, 147.060); Right moves the cursor a step (12.5 kHz) and OK opens
-// the VFO there; Up widens the span; Back leaves it; a DMR channel says why it can't
+// the VFO there; 4 and 6 jump to the next signal; Up widens the span; Back leaves it; a DMR channel says why it can't
 static const flow_t flows_scope[] = {
 	{ "B no band scope outside the Ferrite theme", "", "ok 6 up", "screen=tools hides=Band_scope", 3, false },
 	{ "B band scope in Tools", "theme:ferrite down", "ok 6 up ok",
@@ -1598,6 +1598,14 @@ static const flow_t flows_scope[] = {
 	{ "B Right then OK opens the VFO there", "theme:ferrite down ok 6 up ok", "right right right ok",
 	  "screen=home vfo=1 freq=147097500", 4, false },
 	{ "B Up widens the span", "theme:ferrite down ok 6 up ok", "up", "screen=band-scope shows=500_kHz", 1, false },
+	{ "B 6 jumps to the next signal up", "theme:ferrite down ok 6 up ok", "6 ok", "screen=home vfo=1 freq=147097500", 2,
+	  false },
+	{ "B 4 jumps to the next signal down", "theme:ferrite down ok 6 up ok", "4 ok", "screen=home vfo=1 freq=146947500",
+	  2, false },
+	{ "B 6 again: none further up, the cursor stays", "theme:ferrite down ok 6 up ok", "6 6 ok",
+	  "screen=home vfo=1 freq=147097500", 3, false },
+	{ "B the waterfall fills as it sweeps", "theme:ferrite down ok 6 up ok", "sweep:20",
+	  "screen=band-scope shows=Sweep", 0, false },
 	{ "B a call on the channel holds it", "theme:ferrite down ok 6 up ok", "fmrx",
 	  "screen=band-scope shows=Call_on_your_channel", 0, false },
 	{ "B Back leaves it", "theme:ferrite down ok 6 up ok", "back", "screen=tools", 1, false },
@@ -1620,6 +1628,18 @@ static const flow_t flows_rds[] = {
 	  "screen=home hides=Grande_O hides=Receiving", 0, false },
 	{ "R no RDS outside the Ferrite theme", "", "rds:101100,CBC_R1,Now_playing", "screen=home hides=CBC_R1", 0,
 	  false },
+};
+#endif
+
+#if CONFIG_RDS_CLOCK && CONFIG_UI_COLOR
+// The clock in the status strip (Tyler Kramer, 2026): local time, UTC with a Z, nothing without a time, and only with
+// the Ferrite theme
+static const flow_t flows_clock[] = {
+	{ "C local time in the strip", "theme:ferrite", "clock:1432", "screen=home shows=14:32", 0, false },
+	{ "C UTC with a Z", "theme:ferrite", "clock:0905z", "screen=home shows=09:05Z", 0, false },
+	{ "C the time goes", "theme:ferrite", "clock:1432 clock:-", "screen=home hides=14:32", 0, false },
+	{ "C the clock on another screen", "theme:ferrite", "clock:2359 ok", "shows=23:59", 1, false },
+	{ "C no clock outside the Ferrite theme", "", "clock:1432", "screen=home hides=14:32", 0, false },
 };
 #endif
 
@@ -2501,6 +2521,10 @@ int main(void)
 #if CONFIG_BCAST_RDS && CONFIG_UI_COLOR
 	for (size_t i = 0; i < sizeof flows_rds / sizeof flows_rds[0]; i++)
 		run_flow(&flows_rds[i], sim_geom_find("240x320i10x5"), SIM_MAP_M, "M 240x320");
+#endif
+#if CONFIG_RDS_CLOCK && CONFIG_UI_COLOR
+	for (size_t i = 0; i < sizeof flows_clock / sizeof flows_clock[0]; i++)
+		run_flow(&flows_clock[i], sim_geom_find("240x320i10x5"), SIM_MAP_M, "M 240x320");
 #endif
 	printf("# %d flows run\n", flows_run);
 	about_checks();

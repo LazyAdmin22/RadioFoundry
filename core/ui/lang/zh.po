@@ -4826,8 +4826,8 @@ msgstr "扫描"
 
 #: core/ui/ui_scope.c
 msgctxt "SCOPE_HINT"
-msgid "<> move  OK tune  Back"
-msgstr "<> 移动  OK 调谐  返回"
+msgid "<> move  4/6 jump  OK tune  Back"
+msgstr "<> 移动  4/6 跳转  OK 调谐  返回"
 
 #: core/ui/ui_screens.c
 msgctxt "FERRITE_LABEL_MIC"

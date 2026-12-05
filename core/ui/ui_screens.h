@@ -112,6 +112,10 @@ typedef struct {
 	bool scanning;
 	uint8_t usb_net;	// UI_USB_NET_*: the status strip's USB network word and link arrows
 	uint8_t gps;		// UI_GPS_*: the status strip's GPS icon
+#if CONFIG_RDS_CLOCK
+	int16_t clock_min;	// the status strip's clock (Ferrite theme): minute of the day, -1 = no time known ...
+	bool clock_utc;		// ... in UTC (no local offset heard), else local
+#endif
 	bool hints;		// the hint row is shown (Settings > Display)
 	bool large_text;	// Home shows only the channel and the talk target (Settings > Display)
 	bool privacy;		// the next DMR transmission is encrypted

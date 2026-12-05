@@ -4,7 +4,10 @@
 // RDS station text (rds.h). Group layout from the RDS standard (IEC 62106 / EN 50067): block B bits 15:12 the group
 // type, bit 11 the version (0 = A, 1 = B); group 0 carries two characters of the name in block D at segment B bits 1:0;
 // group 2A four characters of the radio text in blocks C and D, 2B two in block D, at segment B bits 3:0, with the
-// text A/B flag in B bit 4 (a new message when it changes) and 0x0D ending a text shorter than the whole.
+// text A/B flag in B bit 4 (a new message when it changes) and 0x0D ending a text shorter than the whole. Group 4A
+// carries the clock: the day (Modified Julian Day) in B bits 1:0 and C bits 15:1, the UTC hour in C bit 0 and D bits
+// 15:12, the minute in D bits 11:6, the local offset's sign in D bit 5 (1 = west, behind UTC) and its half hours in
+// D bits 4:0.
 #include <string.h>
 #include "rds.h"
 
@@ -24,6 +27,11 @@ static void clear_text(rds_t *r)
 	r->rt_ab = -1;
 	r->rt_2b = false;
 	r->have_last = false;
+	r->shown.ct_n = 0;
+	r->shown.ct_mjd = 0;
+	r->shown.ct_min = 0;
+	r->shown.ct_off = 0;
+	r->ct_have = false;
 }
 
 void rds_reset(rds_t *r)
@@ -109,6 +117,52 @@ static bool show_rt(rds_t *r)
 	return true;
 }
 
+bool rds_ct_fields(const uint16_t blk[4], uint32_t *mjd, uint16_t *min, int8_t *off)
+{
+	uint32_t day = ((uint32_t)(blk[1] & 3u) << 15) | (uint32_t)(blk[2] >> 1);
+	unsigned hour = ((unsigned)(blk[2] & 1u) << 4) | (unsigned)(blk[3] >> 12);
+	unsigned minute = (blk[3] >> 6) & 0x3Fu;
+	int half = blk[3] & 0x1F;
+	if (day == 0 || hour > 23 || minute > 59 || half > 28)	// 14 hours: the widest offset in use
+		return false;
+	*mjd = day;
+	*min = (uint16_t)(hour * 60u + minute);
+	*off = (int8_t)((blk[3] & 0x20u) ? -half : half);
+	return true;
+}
+
+// A clock group: confirmed when it is the minute after the one before it with the same offset. The receiver reports
+// no errors for blocks C and D, and a broken block rarely makes exactly the next minute
+static bool clock_group(rds_t *r, const uint16_t blk[4])
+{
+	uint32_t mjd;
+	uint16_t min;
+	int8_t off;
+	if (!rds_ct_fields(blk, &mjd, &min, &off)) {
+		r->ct_have = false;
+		return false;
+	}
+	uint32_t want_mjd = r->ct_cand_mjd;
+	uint16_t want_min = (uint16_t)(r->ct_cand_min + 1u);
+	if (want_min == 24u * 60u) {
+		want_min = 0;
+		want_mjd++;
+	}
+	bool ok = r->ct_have && mjd == want_mjd && min == want_min && off == r->ct_cand_off;
+	r->ct_have = true;
+	r->ct_cand_mjd = mjd;
+	r->ct_cand_min = min;
+	r->ct_cand_off = off;
+	if (!ok)
+		return false;
+	r->shown.ct_mjd = mjd;
+	r->shown.ct_min = min;
+	r->shown.ct_off = off;
+	if (++r->shown.ct_n == 0)
+		r->shown.ct_n = 1;	// 0 means none
+	return true;
+}
+
 bool rds_group(rds_t *r, const uint16_t blk[4], uint8_t err_a, uint8_t err_b)
 {
 	if (err_b > RDS_ERR_OK) {
@@ -182,6 +236,8 @@ bool rds_group(rds_t *r, const uint16_t blk[4], uint8_t err_a, uint8_t err_b)
 		r->rt_seen = (uint16_t)seen;
 		r->rt_ok = (uint16_t)ok;
 		changed = show_rt(r) || changed;
+	} else if (type == 4 && !ver_b) {
+		changed = clock_group(r, blk) || changed;
 	}
 	return changed;
 }

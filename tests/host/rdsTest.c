@@ -4,6 +4,7 @@
 // RDS station text (core/radio/rds.c): the name from group 0 and the radio text from groups 2A and 2B, each segment
 // shown only when heard the same twice, the same group read again not counting, block B errors dropped, the text's
 // end at 0x0D, a new message on the A/B flag, a new station code starting over, and characters the screen can't draw.
+// The clock (group 4A): its fields, a time only once two groups a minute apart agree, across midnight, and reset.
 #include <stdio.h>
 #include <string.h>
 #include "radio/rds.h"
@@ -184,6 +185,54 @@ static void test_new_station(void)
 	CHECK(r.shown.pi == 0x1234 && r.shown.ps[0] == '\0' && !r.shown.ps_scrolls);
 }
 
+// Group 4A for a day, UTC hour and minute and an offset in half hours
+static bool ct(uint32_t mjd, unsigned hour, unsigned minute, int half)
+{
+	unsigned h = half < 0 ? (unsigned)-half : (unsigned)half;
+	return grp(PI, (uint16_t)(0x4000u | ((mjd >> 15) & 3u)), (uint16_t)(((mjd & 0x7FFFu) << 1) | (hour >> 4)),
+		   (uint16_t)(((hour & 0xFu) << 12) | (minute << 6) | (half < 0 ? 0x20u : 0u) | h));
+}
+
+static void test_clock(void)
+{
+	// The fields: MJD 61013 (2025-12-04), 19:32 UTC, offset -5 h (-10 half hours)
+	const uint16_t blk[4] = { PI, (uint16_t)(0x4000u | (61013u >> 15)), (uint16_t)(((61013u & 0x7FFFu) << 1) | 1u),
+				  (uint16_t)((3u << 12) | (32u << 6) | 0x20u | 10u) };
+	uint32_t mjd;
+	uint16_t min;
+	int8_t off;
+	CHECK(rds_ct_fields(blk, &mjd, &min, &off));
+	CHECK(mjd == 61013u && min == 19u * 60u + 32u && off == -10);
+
+	rds_reset(&r);
+	CHECK(!ct(61013, 19, 32, -10));		// alone: not yet
+	CHECK(r.shown.ct_n == 0);
+	CHECK(ct(61013, 19, 33, -10));		// the next minute: confirmed
+	CHECK(r.shown.ct_n == 1 && r.shown.ct_mjd == 61013u && r.shown.ct_min == 19u * 60u + 33u && r.shown.ct_off == -10);
+	CHECK(ct(61013, 19, 34, -10));		// and each minute after
+	CHECK(r.shown.ct_n == 2);
+
+	// Garbled: a jump, a changed offset, out of range: not taken, the last good time stays
+	CHECK(!ct(61013, 21, 0, -10));
+	CHECK(!ct(61013, 21, 1, -8));
+	CHECK(!ct(61013, 25, 0, -10));
+	CHECK(!ct(61013, 25, 1, -10));
+	CHECK(r.shown.ct_n == 2 && r.shown.ct_min == 19u * 60u + 34u);
+
+	// Across midnight UTC: the next day's minute 0
+	rds_reset(&r);
+	ct(61013, 23, 59, 2);
+	CHECK(ct(61014, 0, 0, 2));
+	CHECK(r.shown.ct_mjd == 61014u && r.shown.ct_min == 0 && r.shown.ct_off == 2);
+
+	// A new frequency starts over
+	rds_reset(&r);
+	CHECK(r.shown.ct_n == 0 && r.shown.ct_mjd == 0);
+	ct(61014, 0, 1, 2);
+	rds_reset(&r);
+	CHECK(!ct(61014, 0, 2, 2));		// the minute before was another frequency's
+}
+
 int main(void)
 {
 	test_ps();
@@ -193,6 +242,7 @@ int main(void)
 	test_rt();
 	test_rt_2b();
 	test_new_station();
+	test_clock();
 	printf("# rdsTest: %s\n", failures ? "FAILED" : "PASSED");
 	return failures != 0;
 }
