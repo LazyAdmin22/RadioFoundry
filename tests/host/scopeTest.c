@@ -177,6 +177,22 @@ static void test_next_peak(void)
 	for (int i = 0; i < SCOPE_POINTS; i++)
 		lv[i] = SCOPE_NO_LEVEL;
 	CHECK(scope_floor(lv) == SCOPE_NO_LEVEL && scope_next_peak(lv, 3, 1) == 3);
+
+	// A stray low reading (as the radio gave) is not the floor: the signals stay apart and 6 / 4 still jump
+	levels(lv);
+	lv[0] = -127;
+	lv[2] = -126;
+	lv[10] = -100;
+	lv[30] = -95;
+	CHECK(scope_floor(lv) == -120);
+	CHECK(scope_next_peak(lv, SCOPE_CENTER, 1) == 30 && scope_next_peak(lv, SCOPE_CENTER, -1) == 10);
+	// Noise that moves a few dB: the floor sits in its lower part, and the noise isn't a signal
+	for (int i = 0; i < SCOPE_POINTS; i++)
+		lv[i] = (int8_t)(-122 + (i * 7) % 6);
+	lv[30] = -95;
+	int8_t q = scope_floor(lv);
+	CHECK(q >= -122 && q <= -120);
+	CHECK(scope_next_peak(lv, SCOPE_CENTER, 1) == 30 && scope_next_peak(lv, SCOPE_CENTER, -1) == SCOPE_CENTER);
 }
 
 static void test_hist(void)

@@ -151,11 +151,19 @@ void scope_hold(scope_t *s, uint32_t now_ms)
 
 int8_t scope_floor(const int8_t level[SCOPE_POINTS])
 {
-	int8_t q = SCOPE_NO_LEVEL;
-	for (int i = 0; i < SCOPE_POINTS; i++)
-		if (level[i] != SCOPE_NO_LEVEL && (q == SCOPE_NO_LEVEL || level[i] < q))
-			q = level[i];
-	return q;
+	// The levels read, sorted (insertion: 41 at most); the one a quarter of the way up. Not the lowest: one reading
+	// far under the rest (on the radio) made every other point a signal, so 4 / 6 found one run and stayed
+	int8_t v[SCOPE_POINTS];
+	int n = 0;
+	for (int i = 0; i < SCOPE_POINTS; i++) {
+		if (level[i] == SCOPE_NO_LEVEL)
+			continue;
+		int j = n++;
+		for (; j > 0 && v[j - 1] > level[i]; j--)
+			v[j] = v[j - 1];
+		v[j] = level[i];
+	}
+	return n == 0 ? SCOPE_NO_LEVEL : v[n / 4];
 }
 
 static bool is_signal(const int8_t level[SCOPE_POINTS], int i, int8_t floor_db)

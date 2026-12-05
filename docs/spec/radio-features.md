@@ -200,14 +200,15 @@ Requests and views: `radio_req_scope(span)` starts it or changes the span (a new
 `scope.phase` and `scope.sweep_ms`, in a section of their own (`scope`, [debuglink.md](debuglink.md)): `features`
 is near a reply's size.
 
-The screen: bars from -130 dBm (empty) to -50 dBm (full), bright where 10 dB or more over the sweep's quietest point
+The screen: bars from -130 dBm (empty) to -50 dBm (full), bright where 10 dB or more over the sweep's noise floor
 (`SCOPE_SIGNAL_DB`), a dashed line over the channel, a cursor (Left / Right, the knob) with its frequency and level.
 OK opens the VFO on the cursor's frequency (`radio_req_vfo_set`); leaving the screen ends the scope.
 
 | Item | Value |
 |---|---|
-| Waterfall | The lower 45 percent of the card: the last 16 whole sweeps (`SCOPE_HIST`, `scope_hist_t`), newest on top, one row each. A cell's color is its level over that sweep's quietest point: the card's background under 3 dB, towards green up to 10 dB, green to amber from 10 to 30 dB. A new center or step starts it over, and so does opening the screen. Kept by the screen (656 B of RAM), a row added when a frame finds a sweep ended since the last one |
-| 4 / 6 | The cursor jumps to the next signal left / right (`scope_next_peak`): past the signal it is on, the strongest point of the next run of points 10 dB over the last sweep's quietest (the nearest of equals). None that way: it stays |
+| Waterfall | The lower 45 percent of the card: the last 16 whole sweeps (`SCOPE_HIST`, `scope_hist_t`), newest on top, one row each. A cell's color is its level over that sweep's noise floor: the card's background under 3 dB, towards green up to 10 dB, green to amber from 10 to 30 dB. A new center or step starts it over, and so does opening the screen. Kept by the screen (656 B of RAM), a row added when a frame finds a sweep ended since the last one |
+| 4 / 6 | The cursor jumps to the next signal left / right (`scope_next_peak`): past the signal it is on, the strongest point of the next run of points 10 dB over the last sweep's noise floor (the nearest of equals). None that way: it stays |
+| Noise floor | `scope_floor`: the level a quarter of the way up the points read, not the lowest. On the radio one stray low reading under the lowest-point rule made nearly every point a signal: the waterfall mostly amber and 4 / 6 with nowhere to go |
 
 On a broadcast station (`view.bcast`; Tyler Kramer, 2026) the broadcast receiver (`hal_bcast_t`) sweeps instead of
 the channel receiver (`scope_begin_bcast`):

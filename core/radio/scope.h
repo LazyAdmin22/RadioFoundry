@@ -26,7 +26,7 @@
 #define SCOPE_SETTLE_MS		25	// a reading this long after a retune is the new frequency's (one poll)
 #define SCOPE_LOOK_MS		150	// on the user's channel between sweeps: long enough for the squelch to open
 #define SCOPE_RESUME_MS		2000	// a signal on the user's channel ended: sweep again after this long
-#define SCOPE_SIGNAL_DB		10	// a point this far over the sweep's quietest is a signal
+#define SCOPE_SIGNAL_DB		10	// a point this far over the sweep's noise floor is a signal
 #define SCOPE_HIST		16	// sweeps the waterfall keeps
 #define SCOPE_BCAST_EVERY_MS	30000	// broadcast: from the end of one sweep to the next
 #define SCOPE_BCAST_TUNE_MS	200	// broadcast: a point the receiver hasn't finished tuning by then is skipped
@@ -82,10 +82,11 @@ scope_act_t scope_home_poll(scope_t *s, uint32_t now_ms, bool busy);
 // The radio core went back to the user's channel for something of the user's (PTT): HELD from now
 void scope_hold(scope_t *s, uint32_t now_ms);
 
-// The quietest level read, SCOPE_NO_LEVEL when none was
+// The sweep's noise floor: the level a quarter of the way up those read, so a stray low reading doesn't make every
+// other point a signal (Tyler Kramer, 2026); SCOPE_NO_LEVEL when none was read
 int8_t scope_floor(const int8_t level[SCOPE_POINTS]);
 // The next signal from point `from` towards dir (+1 right, -1 left; Tyler Kramer, 2026): past the signal `from` is on,
-// if any, the strongest point of the next run of points SCOPE_SIGNAL_DB over the floor (the nearest of equals). `from`
+// if any, the strongest point of the next run of points SCOPE_SIGNAL_DB over scope_floor (the nearest of equals). `from`
 // when there is none that way
 uint8_t scope_next_peak(const int8_t level[SCOPE_POINTS], uint8_t from, int dir);
 
