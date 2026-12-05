@@ -1597,7 +1597,6 @@ static const flow_t flows_scope[] = {
 	  "screen=band-scope shows=Band_scope shows=147.060 shows=Sweep", 4, false },
 	{ "B Right then OK opens the VFO there", "theme:ferrite down ok 6 up ok", "right right right ok",
 	  "screen=home vfo=1 freq=147097500", 4, false },
-	{ "B Up widens the span", "theme:ferrite down ok 6 up ok", "up", "screen=band-scope shows=500_kHz", 1, false },
 	{ "B 6 jumps to the next signal up", "theme:ferrite down ok 6 up ok", "6 ok", "screen=home vfo=1 freq=147097500", 2,
 	  false },
 	{ "B 4 jumps to the next signal down", "theme:ferrite down ok 6 up ok", "4 ok", "screen=home vfo=1 freq=146947500",
@@ -1606,6 +1605,8 @@ static const flow_t flows_scope[] = {
 	  "screen=home vfo=1 freq=147097500", 3, false },
 	{ "B the waterfall fills as it sweeps", "theme:ferrite down ok 6 up ok", "sweep:20",
 	  "screen=band-scope shows=Sweep", 0, false },
+	// The span is kept between visits: what needs 12.5 kHz steps comes before this
+	{ "B Up widens the span", "theme:ferrite down ok 6 up ok", "up", "screen=band-scope shows=500_kHz", 1, false },
 	{ "B a call on the channel holds it", "theme:ferrite down ok 6 up ok", "fmrx",
 	  "screen=band-scope shows=Call_on_your_channel", 0, false },
 	{ "B Back leaves it", "theme:ferrite down ok 6 up ok", "back", "screen=tools", 1, false },
