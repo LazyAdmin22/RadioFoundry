@@ -800,7 +800,9 @@ static void test_bcast_scope(void)
 	CHECK(scope_sweeping(&sm.scope.scope) && !bc.audio && bc.khz == 101100 - 20 * 200);
 	run(SCOPE_POINTS * RADIO_POLL_MS);
 	CHECK(sm.scope.scope.sweeps == 1 && sm.scope.scope.phase == SCOPE_LOOK);
-	CHECK(bc.khz == 101100 && bc.audio && sm.view.state == RS_RX);
+	CHECK(bc.khz == 101100 && bc.audio);
+	run(RADIO_POLL_MS);	// the tune back ends the reception; the next poll's station opens it again
+	CHECK(sm.view.state == RS_RX && bc.audio);
 	CHECK(sm.scope.scope.level[SCOPE_CENTER] == 65 + RADIO_BCAST_DBUV_DBM &&
 	      sm.scope.scope.level[0] == 5 + RADIO_BCAST_DBUV_DBM);
 	CHECK(strcmp(sm.rds.shown.ps, "WXYZ FM") == 0 && sm.rds_khz == 101100);	// the text outlives the sweep
