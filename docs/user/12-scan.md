@@ -227,5 +227,5 @@ on DMR or air band AM.
 
 On a broadcast station the scope shows the stations around it: steps of 100 to 500 kHz, up to +-10 MHz, which is the
 whole FM band. The radio can't play the station while it reads other frequencies, so the station goes quiet for each
-sweep (a few seconds; the screen says "Sweeping"). A sweep comes when you open the screen, then every 30 seconds.
+sweep (about 10 seconds; the screen says "Sweeping"). A sweep comes when you open the screen, then every minute.
 Press 5 to sweep now. OK on another station tunes to it.

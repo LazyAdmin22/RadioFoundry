@@ -28,7 +28,7 @@
 #define SCOPE_RESUME_MS		2000	// a signal on the user's channel ended: sweep again after this long
 #define SCOPE_SIGNAL_DB		10	// a point this far over the sweep's noise floor is a signal
 #define SCOPE_HIST		16	// sweeps the waterfall keeps
-#define SCOPE_BCAST_EVERY_MS	30000	// broadcast: from the end of one sweep to the next
+#define SCOPE_BCAST_EVERY_MS	60000	// broadcast: from the end of one sweep to the next (a sweep silences the station ~11 s)
 #define SCOPE_BCAST_TUNE_MS	200	// broadcast: a point the receiver hasn't finished tuning by then is skipped
 #define SCOPE_BCAST_LEVEL_MS	100	// broadcast: the least wait after the receiver says it has tuned (its level lags)
 #define SCOPE_BCAST_LEVEL_MAX_MS 400	// ... and the most, for a level still rising
