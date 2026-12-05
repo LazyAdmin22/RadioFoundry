@@ -215,8 +215,16 @@ static void scope_draw(void)
 		sb_u32(&b, (s->sweep_ms % 1000u) / 100u, 1);
 		sb_str(&b, " s");
 		if (s->bcast) {
-			sb_str(&b, "   ");
-			sb_str(&b, TR(SCOPE_HINT_AGAIN, "5: sweep now"));
+			// "5: sweep now" at the right of the line; a translation too long for both drops the label, then the hint
+			const char *again = TR(SCOPE_HINT_AGAIN, "5: sweep now");
+			int aw = gfx_text_width(sm, again);
+			const char *t = buf;
+			if (gfx_text_width(sm, t) + 8 + aw > w - 4)
+				t = strstr(buf, ": ") != NULL ? strstr(buf, ": ") + 2 : buf;	// "2.4 s"
+			if (gfx_text_width(sm, t) + 8 + aw <= w - 4) {
+				gfx_text(sm, w - 2 - aw, status_y, again, ui_col.dim);
+				memmove(buf, t, strlen(t) + 1);
+			}
 		}
 	}
 	char fit[48];
