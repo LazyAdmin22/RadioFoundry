@@ -847,16 +847,19 @@ static int wrap_lines(const font_t *f, const char *t, int max_w, int max, char l
 
 // An overlay's top edge (banner, two-line toast) moved up to a gap between lines of what is under it, so it never
 // cuts a line of text in half: the first row at or above y whose row above is all one color (background, or the
-// edge of a focus bar), at most one line up
+// edge of a focus bar), at most one line up. The Ferrite card's frame runs down both sides of the rows inside it, so
+// there the frame's columns don't count (Tyler Kramer, 2026): a banner that reaches into the card then stops between
+// its rows, as the larger font (CONFIG_FONT_BIG) makes it do
 static int overlay_top(int y)
 {
 	int w = gfx_width();
+	int m = ferrite() ? 6 : 0;
 	for (int t = y; t > 0 && t > y - ui_layout.large->h - 2; t--) {
-		color_t c = gfx_get_pixel(0, t - 1);
-		int x = 1;
-		while (x < w && gfx_get_pixel(x, t - 1) == c)
+		color_t c = gfx_get_pixel(m, t - 1);
+		int x = m + 1;
+		while (x < w - m && gfx_get_pixel(x, t - 1) == c)
 			x++;
-		if (x == w)
+		if (x == w - m)
 			return t;
 	}
 	return y;
@@ -2877,7 +2880,11 @@ static void draw_home_ferrite(const radio_view_t *v, const ui_state_t *s)
 
 	L->sep_y = -1;
 	L->activity_y = bottom + 6;
-	L->activity_h = L->hint_y - L->activity_y;
+	// The two volume bars on the bottom reach above the hint row: the activity line ends above them (Tyler Kramer, 2026)
+	int act_end = L->hint_y;
+	if (RFOUNDRY_VOLUME_B && s->volbar_b >= 0 && ui_volume_bars_y() < act_end)
+		act_end = ui_volume_bars_y();
+	L->activity_h = act_end - L->activity_y;
 	view = gfx_view_push(4, 0, w - 8, gfx_height());
 #if CONFIG_BCAST_RDS
 	if (!ferrite_rds(v))
@@ -3513,9 +3520,12 @@ void ui_draw_home_dual(const radio_view_t *v, const ui_state_t *s)
 				dual_pane(v, s, i, 0, ph, pad, ft);
 				gfx_view_pop(view);
 			}
-			int ay = top + 2 * ch + gap + 4;
+			int ay = top + 2 * ch + gap + 4, bottom = L->hint_y;
+			// The two volume bars on the bottom reach above the hint row: a line less, not a line cut
+			if (RFOUNDRY_VOLUME_B && s->volbar_b >= 0 && ui_volume_bars_y() < bottom)
+				bottom = ui_volume_bars_y();
 			gfx_view_t view = gfx_view_push(4, 0, w - 8, gfx_height());
-			dual_activity(v, s, ay, ft->act ? (L->hint_y - ay) / sm->h : 0);
+			dual_activity(v, s, ay, ft->act ? (bottom - ay) / sm->h : 0);
 			gfx_view_pop(view);
 			ui_draw_banner(s);
 			ui_draw_bottom(s, dual_hint(v, s));
