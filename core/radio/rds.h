@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 Tyler Kramer
-// RDS station text (CONFIG_BCAST_RDS; docs/spec/airband-and-broadcast.md 4.6): the station's name (PS, group 0) and
+// RDS station text (CONFIG_BCAST_RDS; docs/spec/airband-and-broadcast.md 4.7): the station's name (PS, group 0) and
 // its radio text (RT, group 2) from the groups a broadcast receiver decodes (hal_bcast_t.rds). Each segment of either
 // is shown only when the same characters came twice in a row, since the receiver reports errors for blocks A and B
 // only; the text starts over on a new frequency or a new station code (PI). The station's clock (group 4A, once a

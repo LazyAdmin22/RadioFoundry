@@ -23,7 +23,7 @@ typedef struct {
 	uint8_t rssi;		// signal strength in the chip's units (RDA5807M: 0..127, about dBuV)
 } bcast_status_t;
 
-// One RDS group (docs/spec/airband-and-broadcast.md 4.6): blocks A-D as the receiver decoded them, and its error levels
+// One RDS group (docs/spec/airband-and-broadcast.md 4.7): blocks A-D as the receiver decoded them, and its error levels
 // for blocks A and B, 0 none, 1 corrected (1-2 bits), 2 corrected (3-5 bits), 3 uncorrectable. Receivers that report
 // no levels for C and D leave the core to check those by repetition
 typedef struct {
